@@ -28,8 +28,10 @@ import {
   type DioramaSceneId,
 } from '../services/albumStorage'
 import { exportAlbumCardPng } from '../utils/albumExport'
+import { isCoarsePointer, useSettings } from '../services/settings'
 import type { StoryRelayState } from '../utils/storyRelay'
 import { WindChimeHarp, type ChimeTimbre } from './prologue/WindChimeHarp'
+import { TouchControls } from './TouchControls'
 import { WorldEchoDrawer } from './WorldEchoDrawer'
 
 interface DioramaExperienceProps {
@@ -122,6 +124,7 @@ export function DioramaExperience({
   const sceneSwitcherRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<DioramaWorld | null>(null)
   const [mixer] = useState(() => new AmbientMixer())
+  const quality = useSettings().quality
 
   const [sceneId, setSceneId] = useState<DioramaSceneId>(() => initialSceneId ?? 'agra')
   const [mood, setMood] = useState<DioramaMood>(() => moodForHour(defaultHourForScene(initialSceneId ?? 'agra')))
@@ -156,6 +159,7 @@ export function DioramaExperience({
   const [guideOpen, setGuideOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 640 : true,
   )
+  const [coarsePointer] = useState(isCoarsePointer)
   const [stamps, setStamps] = useState<DioramaSceneId[]>(() => loadDioramaStamps())
   const [toast, setToast] = useState<string | null>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -197,6 +201,7 @@ export function DioramaExperience({
   const mutedRef = useRef(muted)
   const flashSafeRef = useRef(flashSafe)
   const sceneIdRef = useRef(sceneId)
+  const loadedSceneRef = useRef<DioramaSceneId>(sceneId)
   const stampsRef = useRef(stamps)
   const walkModeRef = useRef(walkMode)
   const flightModeRef = useRef(flightMode)
@@ -409,7 +414,9 @@ export function DioramaExperience({
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const world = new DioramaWorld(
+    let world: DioramaWorld
+    try {
+      world = new DioramaWorld(
       host,
       sceneIdRef.current,
       (event: DioramaInteractEvent) => {
@@ -442,12 +449,15 @@ export function DioramaExperience({
       (lost) => setContextLost(lost),
       {
         bloomEnabled: !flashSafeRef.current,
+        quality,
         onModeChange: (mode: DioramaCameraMode) => {
           setWalkMode(mode !== 'orbit')
           setFlightMode(mode === 'flight')
           if (mode === 'flight') {
             showToast(
-              `已御风起飞「${activeMetaRef.current.short}」· WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落`,
+              isCoarsePointer()
+                ? `已御风起飞「${activeMetaRef.current.short}」· 左摇杆移动 · 右摇杆转向`
+                : `已御风起飞「${activeMetaRef.current.short}」· WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落`,
               3200,
             )
           } else if (mode === 'walk' && flightModeRef.current) {
@@ -462,6 +472,10 @@ export function DioramaExperience({
         },
       },
     )
+    } catch {
+      queueMicrotask(() => setContextLost(true))
+      return
+    }
     worldRef.current = world
     if (import.meta.env.DEV) {
       ;(window as unknown as { __diorama?: DioramaWorld }).__diorama = world
@@ -476,7 +490,7 @@ export function DioramaExperience({
       void fallbackAudioRef.current?.close()
       fallbackAudioRef.current = null
     }
-  }, [mixer, showToast])
+  }, [mixer, quality, showToast])
 
   useEffect(() => {
     mixer.revive()
@@ -498,13 +512,21 @@ export function DioramaExperience({
     }
   }, [])
 
-  // 切换立体场景时同步环境声与城市八音盒旋律
+  // 切换立体场景时才重建世界；首次进入由构造函数完成，避免同一场景构建两次
   useEffect(() => {
     const world = worldRef.current
-    world?.loadScene(sceneId, stampsRef.current.includes(sceneId))
-    setVantageLabel(world?.getVantageLabel() ?? null)
-    setRideAvailable(Boolean(world?.hasRideAnchor()))
+    if (!world) return
+    if (loadedSceneRef.current !== sceneId) {
+      world.loadScene(sceneId, stampsRef.current.includes(sceneId))
+      loadedSceneRef.current = sceneId
+    }
+    setVantageLabel(world.getVantageLabel() ?? null)
+    setRideAvailable(Boolean(world.hasRideAnchor()))
     if (!albumPreview) onRecordCity?.(activeMeta.city)
+  }, [activeMeta.city, albumPreview, onRecordCity, sceneId])
+
+  // 声音/静音变化只影响混音，不再重载整个 3D 场景
+  useEffect(() => {
     mixer.setKind(activeMeta.ambience)
     mixer.setVolume(0.5)
     mixer.setActive(soundOn)
@@ -514,7 +536,7 @@ export function DioramaExperience({
     } else {
       mixer.stopStation()
     }
-  }, [activeMeta.ambience, activeMeta.city, albumPreview, mixer, muted, onRecordCity, sceneId, soundOn])
+  }, [activeMeta.ambience, activeMeta.city, mixer, muted, soundOn])
 
   useEffect(() => {
     worldRef.current?.setAutoOrbit(autoOrbit)
@@ -600,7 +622,9 @@ export function DioramaExperience({
     setWalkMode(next)
     showToast(
       next
-        ? `已走进「${activeMeta.short}」场景漫步 · 拖拽 360° 环顾 · WASD 漫步 · F 飞行 · N 回到观景`
+        ? coarsePointer
+          ? `已走进「${activeMeta.short}」 · 左摇杆移动 · 右摇杆视角 · 点击奇遇`
+          : `已走进「${activeMeta.short}」场景漫步 · 拖拽 360° 环顾 · WASD 漫步 · F 飞行 · N 回到观景`
         : `已回到「${activeMeta.short}」观景视角`,
       next ? 2800 : 2000,
     )
@@ -615,10 +639,20 @@ export function DioramaExperience({
     setWalkMode(true)
     setFlightMode(true)
     showToast(
-      `已御风起飞「${activeMeta.short}」· WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落`,
+      coarsePointer
+        ? `已御风起飞「${activeMeta.short}」 · 左摇杆移动 · 右摇杆转向`
+        : `已御风起飞「${activeMeta.short}」· WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落`,
       3200,
     )
   }
+
+  const handleTouchMove = useCallback((x: number, y: number) => {
+    worldRef.current?.setMoveAxis(x, y)
+  }, [])
+
+  const handleTouchLook = useCallback((x: number, y: number) => {
+    worldRef.current?.setLookAxis(x, y)
+  }, [])
 
   const handleTriggerEncounter = (goalId: string) => {
     if (soundOn && !muted) void mixer.ensure()
@@ -749,6 +783,22 @@ export function DioramaExperience({
   }, [album, albumCategory])
 
   const stampUnlockedHere = progress.awakened || stamps.includes(activeMeta.id)
+  const touchControlsVisible =
+    coarsePointer &&
+    walkMode &&
+    !isCinemaHidden &&
+    !pendingShot &&
+    !albumOpen &&
+    !harpOpen &&
+    !worldMenuOpen &&
+    !toolsOpen &&
+    !breathOn &&
+    !viewfinder &&
+    !contextLost
+
+  useEffect(() => {
+    if (!touchControlsVisible) worldRef.current?.clearTouchInput()
+  }, [touchControlsVisible])
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-[#0c1324] select-none">
@@ -1147,7 +1197,8 @@ export function DioramaExperience({
                   className="flex min-h-9 items-center gap-1.5 rounded-full border border-white/16 bg-[#060a14]/65 px-3 py-1 font-serif text-[11.5px] text-[#fff8ee]/90 backdrop-blur-2xl transition hover:border-signal/60 hover:text-signal"
                 >
                   <span>←</span>
-                  <span>返回地球</span>
+                  <span className="sm:hidden">返回</span>
+                  <span className="hidden sm:inline">返回地球</span>
                 </button>
               )}
               <button
@@ -1159,8 +1210,8 @@ export function DioramaExperience({
                 aria-expanded={worldMenuOpen}
                 className="flex min-h-9 items-center gap-2 rounded-full border border-signal/30 bg-[#060a14]/65 px-3.5 py-1 font-serif text-[12px] tracking-[0.04em] text-[#fff8ee] backdrop-blur-2xl transition hover:border-signal/65"
               >
-                <span className="cinema-gem h-1.5 w-1.5 bg-signal" />
-                <span>{activeMeta.title}</span>
+                <span className="cinema-gem h-1.5 w-1.5 shrink-0 bg-signal" />
+                <span className="max-w-[46vw] truncate sm:max-w-none">{activeMeta.title}</span>
                 <span className="flex items-center gap-1 pl-0.5">
                   {progress.encounters.map((g) => (
                     <span
@@ -1205,12 +1256,14 @@ export function DioramaExperience({
 
           {/* 右上角：奇境回声 + 折叠工具箱 */}
           <div className="fixed right-3 top-4 z-[65] flex flex-col items-end gap-2 sm:right-6 sm:top-5">
-            <div className="flex items-center gap-1.5">
-              <WorldEchoDrawer
-                code={radioCode}
-                title={worldTitle ?? `${activeMeta.city} · ${activeMeta.title}`}
-                muted={muted}
-              />
+            <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:items-center">
+              <div className="order-2 sm:order-1">
+                <WorldEchoDrawer
+                  code={radioCode}
+                  title={worldTitle ?? `${activeMeta.city} · ${activeMeta.title}`}
+                  muted={muted}
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -1218,7 +1271,7 @@ export function DioramaExperience({
                   setWorldMenuOpen(false)
                 }}
                 aria-expanded={toolsOpen}
-                className={`flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 py-2 font-serif text-[12px] backdrop-blur-2xl transition ${
+                className={`order-1 flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 py-2 font-serif text-[12px] backdrop-blur-2xl transition sm:order-2 ${
                   toolsOpen
                     ? 'border-signal/65 bg-signal/18 text-signal'
                     : 'border-white/16 bg-[#060a14]/65 text-[#fff8ee]/90 hover:border-signal/55 hover:text-signal'
@@ -1269,6 +1322,17 @@ export function DioramaExperience({
                     <span>🌬 按住起风</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFlowPaused((v) => !v)
+                    setToolsOpen(false)
+                  }}
+                  className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
+                >
+                  <span>{flowPaused ? '▶ 继续场景' : '⏸ 定格画面'}</span>
+                  <span className="text-[10px] text-white/45">{flowPaused ? '已暂停' : '暂停'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1522,7 +1586,7 @@ export function DioramaExperience({
                   walkMode ? 'text-emerald-200' : 'text-signal'
                 }`}
               >
-                {walkMode ? '← 观景 (N)' : '漫步'}
+                {walkMode ? (coarsePointer ? '← 观景' : '← 观景 (N)') : '漫步'}
               </button>
               {walkMode && (
                 <button
@@ -1534,7 +1598,7 @@ export function DioramaExperience({
                     flightMode ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:text-sky-200'
                   }`}
                 >
-                  {flightMode ? '降落' : '飞行 (F)'}
+                  {flightMode ? '降落' : coarsePointer ? '飞行' : '飞行 (F)'}
                 </button>
               )}
               <button
@@ -1542,7 +1606,7 @@ export function DioramaExperience({
                 aria-pressed={flowPaused}
                 onClick={() => setFlowPaused((v) => !v)}
                 title={flowPaused ? '恢复场景流动' : '暂停场景流动'}
-                className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-serif text-[11px] transition ${
+                className={`hidden shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-serif text-[11px] transition sm:inline-block ${
                   flowPaused ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:text-sky-200'
                 }`}
               >
@@ -1573,7 +1637,9 @@ export function DioramaExperience({
           >
             <span className="h-1.5 w-1.5 rounded-full bg-sky-300 shadow-[0_0_8px_rgba(125,211,252,0.95)]" />
             <span className="font-serif text-[11px] tracking-[0.04em] text-[#fff8ee]/94">
-              WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落
+              {coarsePointer
+                ? '左摇杆移动 · 右摇杆转向 · 点击「降落」返回地面'
+                : 'WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落'}
             </span>
           </div>
         )}
@@ -1586,7 +1652,9 @@ export function DioramaExperience({
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
             <span className="font-serif text-[11px] tracking-[0.04em] text-[#fff8ee]/92">
-              拖拽 360° 环顾 · WASD 漫步 · 双击 Space/F 飞行 · N 切换电影全景
+              {coarsePointer
+                ? '左摇杆移动 · 右摇杆视角 · 点击奇遇 · 拖拽也可环顾'
+                : '拖拽 360° 环顾 · WASD 漫步 · 双击 Space/F 飞行 · N 切换电影全景'}
             </span>
           </div>
         )}
@@ -2102,15 +2170,22 @@ export function DioramaExperience({
           </div>
         </div>
       )}
+      {touchControlsVisible && (
+        <TouchControls
+          visible
+          onMove={handleTouchMove}
+          onLook={handleTouchLook}
+        />
+      )}
       {contextLost && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center bg-[#060c1a]/82 px-5 backdrop-blur-md">
           <div className="cinema-surface max-w-[360px] rounded-[24px] p-6 text-center">
             <div className="font-mono text-[10px] tracking-[0.2em] text-signal/80">WEBGL CONTEXT</div>
             <h2 className="mt-2 font-serif text-[17px] font-normal text-[#fff8ee]">
-              图形渲染已暂停（设备内存释放）
+              三维画面暂时不可用
             </h2>
             <p className="mt-2 font-serif text-[12px] leading-[1.75] text-white/62">
-              设备临时回收了三维画布上下文，你的纪念册照片已安全保存在本机。
+              设备暂时无法建立或保持三维画布（可能由显卡、内存或浏览器限制引起），你的纪念册照片已安全保存在本机。
             </p>
             <button
               type="button"

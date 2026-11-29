@@ -6,6 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import type { DioramaSceneId } from '../services/albumStorage'
+import type { QualityTier } from '../services/settings'
 import { buildAgraCity } from './diorama/cities/agra'
 import { buildParisCity } from './diorama/cities/paris'
 import { buildIcelandCity } from './diorama/cities/iceland'
@@ -70,6 +71,7 @@ export interface DioramaWorldOptions {
   onModeChange?: (mode: DioramaCameraMode) => void
   onRideChange?: (riding: boolean) => void
   bloomEnabled?: boolean
+  quality?: QualityTier
 }
 
 interface InteractiveNode {
@@ -238,6 +240,8 @@ export class DioramaWorld {
   private windSpawnAccum = 0
 
   private bloomEnabled = true
+  private quality: QualityTier = 'auto'
+  private lowQuality = false
   private baseBloomStrength = 0.4
   private bloomPulse = 0
 
@@ -309,6 +313,8 @@ export class DioramaWorld {
   private flightMode = false
   private flightRoll = 0
   private lastSpaceTime = 0
+  private moveAxis = { x: 0, y: 0 }
+  private lookAxis = { x: 0, y: 0 }
   private walkBlend = 1
   private readonly walkPos = new THREE.Vector3(0, 1.7, 6.8)
   private readonly walkTargetPos = new THREE.Vector3(0, 1.7, 6.8)
@@ -337,6 +343,15 @@ export class DioramaWorld {
   private readonly resizeObserver: ResizeObserver
   private disposed = false
 
+  private resolveLowQuality(): boolean {
+    if (this.quality === 'lite') return true
+    if (this.quality === 'full') return false
+    if (typeof window === 'undefined') return false
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false
+    const weakCpu = (navigator.hardwareConcurrency ?? 8) <= 4
+    return coarse || window.innerWidth < 768 || weakCpu
+  }
+
   constructor(
     host: HTMLElement,
     initialScene: DioramaSceneId,
@@ -353,14 +368,16 @@ export class DioramaWorld {
     this.onModeChange = options?.onModeChange
     this.onRideChange = options?.onRideChange
     this.bloomEnabled = options?.bloomEnabled ?? true
+    this.quality = options?.quality ?? 'auto'
+    this.lowQuality = this.resolveLowQuality()
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !this.lowQuality,
       alpha: false,
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowQuality ? 1 : 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 0.92
@@ -387,9 +404,11 @@ export class DioramaWorld {
     this.composer = new EffectComposer(this.renderer)
     this.renderPass = new RenderPass(this.scene, this.camera)
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.26, 0.48, 0.8)
-    this.bloomPass.enabled = this.bloomEnabled
+    this.bloomPass.enabled = this.bloomEnabled && !this.lowQuality
     this.cinemaPass = createCinemaGodRayPass()
+    this.cinemaPass.pass.enabled = !this.lowQuality
     this.smaaPass = new SMAAPass()
+    this.smaaPass.enabled = !this.lowQuality
     this.outputPass = new OutputPass()
     this.composer.addPass(this.renderPass)
     this.composer.addPass(this.bloomPass)
@@ -541,7 +560,8 @@ export class DioramaWorld {
     this.keyLight = new THREE.DirectionalLight('#ffddb2', 2.2)
     this.keyLight.position.set(8.5, 13.5, 7.5)
     this.keyLight.castShadow = true
-    const lowPowerDisplay = window.innerWidth < 768 || window.devicePixelRatio < 1.25
+    const lowPowerDisplay =
+      this.lowQuality || window.innerWidth < 768 || window.devicePixelRatio < 1.25
     this.keyLight.shadow.mapSize.set(lowPowerDisplay ? 1024 : 2048, lowPowerDisplay ? 1024 : 2048)
     this.keyLight.shadow.camera.near = 2
     this.keyLight.shadow.camera.far = 75
@@ -593,7 +613,7 @@ export class DioramaWorld {
     this.camera.fov = this.orbitBaseFov + (this.walkFov - this.orbitBaseFov) * t
     this.camera.aspect = aspect
     this.camera.updateProjectionMatrix()
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(window.devicePixelRatio || 1, this.lowQuality ? 1 : 2)
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(w, h, false)
     this.composer.setPixelRatio(dpr)
@@ -623,7 +643,7 @@ export class DioramaWorld {
 
   setBloomEnabled(enabled: boolean) {
     this.bloomEnabled = enabled
-    this.bloomPass.enabled = enabled
+    this.bloomPass.enabled = enabled && !this.lowQuality
   }
 
   private applyWalkViewFromMeta(meta: DioramaSceneMeta, snap = false) {
@@ -652,6 +672,23 @@ export class DioramaWorld {
     }
   }
 
+  setMoveAxis(x: number, y: number) {
+    this.moveAxis.x = clamp(Number.isFinite(x) ? x : 0, -1, 1)
+    this.moveAxis.y = clamp(Number.isFinite(y) ? y : 0, -1, 1)
+  }
+
+  setLookAxis(x: number, y: number) {
+    this.lookAxis.x = clamp(Number.isFinite(x) ? x : 0, -1, 1)
+    this.lookAxis.y = clamp(Number.isFinite(y) ? y : 0, -1, 1)
+  }
+
+  clearTouchInput() {
+    this.moveAxis.x = 0
+    this.moveAxis.y = 0
+    this.lookAxis.x = 0
+    this.lookAxis.y = 0
+  }
+
   setWalkMode(enabled: boolean) {
     if (!enabled) {
       const changed = this.walkMode || this.flightMode
@@ -659,6 +696,7 @@ export class DioramaWorld {
       this.flightMode = false
       this.flightRoll = 0
       this.keysPressed.clear()
+      this.clearTouchInput()
       if (changed) this.emitModeChange()
       return
     }
@@ -666,6 +704,7 @@ export class DioramaWorld {
     this.walkMode = true
     this.flightMode = false
     this.keysPressed.clear()
+    this.clearTouchInput()
     const meta = DIORAMA_SCENES.find((s) => s.id === this.sceneId) ?? DIORAMA_SCENES[0]
     this.applyWalkViewFromMeta(meta, true)
     this.emitModeChange()
@@ -1095,6 +1134,7 @@ export class DioramaWorld {
     this.discoveredEncounters.clear()
     this.encounterFocusMap.clear()
     this.unlockedAwakened = preAwakened
+    this.clearTouchInput()
     this.tickHooks = []
     this.moodHooks = []
     this.timeHooks = []
@@ -2003,7 +2043,7 @@ export class DioramaWorld {
     this.bloomPass.threshold = 1.05
     this.bloomPass.radius = this.isNativeScene ? 0.38 : 0.44
     this.bloomPass.strength = Math.min(0.34, this.baseBloomStrength + this.bloomPulse)
-    this.bloomPass.enabled = this.bloomEnabled
+    this.bloomPass.enabled = this.bloomEnabled && !this.lowQuality
 
     // Painterly atmospheric horizon fog
     this.fog.color.set(horizonHex)
@@ -2238,6 +2278,7 @@ export class DioramaWorld {
 
   private onWindowBlur = () => {
     this.keysPressed.clear()
+    this.clearTouchInput()
   }
 
   private pickInteractive(
@@ -2289,7 +2330,24 @@ export class DioramaWorld {
       this.cinemaPass.uniforms.uSunVisibility.value = edgeFade
     }
 
-    if (this.autoOrbit && !this.pointer.down && !this.walkMode) {
+    const lookActive = Math.abs(this.lookAxis.x) + Math.abs(this.lookAxis.y) > 0.02
+    if (lookActive) {
+      if (this.walkMode) {
+        this.walkTargetYaw += this.lookAxis.x * dt * 1.9
+        const minPitch = this.flightMode ? -1.05 : -0.68
+        const maxPitch = this.flightMode ? 1.05 : 0.98
+        this.walkTargetPitch = clamp(
+          this.walkTargetPitch + this.lookAxis.y * dt * 1.15,
+          minPitch,
+          maxPitch,
+        )
+      } else {
+        this.targetAzimuth = clamp(this.targetAzimuth + this.lookAxis.x * dt * 1.4, -1.05, 2.15)
+        this.targetPolar = clamp(this.targetPolar - this.lookAxis.y * dt * 0.9, 0.16, 0.56)
+      }
+    }
+
+    if (this.autoOrbit && !this.pointer.down && !this.walkMode && !lookActive) {
       this.targetAzimuth += dt * 0.14 * this.orbitDir
       if (this.targetAzimuth > 1.72) this.orbitDir = -1
       else if (this.targetAzimuth < -0.52) this.orbitDir = 1
@@ -2398,12 +2456,14 @@ export class DioramaWorld {
 
     let rightInputForRoll = 0
     if (this.walkMode) {
-      let fwdInput = 0
-      let rightInput = 0
+      let fwdInput = this.moveAxis.y
+      let rightInput = this.moveAxis.x
       if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) fwdInput += 1
       if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) fwdInput -= 1
       if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) rightInput += 1
       if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) rightInput -= 1
+      fwdInput = clamp(fwdInput, -1, 1)
+      rightInput = clamp(rightInput, -1, 1)
       rightInputForRoll = rightInput
 
       if (this.flightMode) {

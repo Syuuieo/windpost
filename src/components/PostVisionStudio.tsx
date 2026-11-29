@@ -569,10 +569,10 @@ export function PostVisionStudio({
           ? visibility === 'public'
             ? '这片风景已投递到行星电台'
             : '私密分享链接已生成'
-          : '已封存在本机电台 · 分享链接仍可打开',
+          : '已保存在本机 · 未上传，换设备无法打开',
       )
     } catch {
-      showToast('已封存在本机电台 · 分享链接仍可打开')
+      showToast('已保存在本机 · 未上传，换设备无法打开')
     } finally {
       setPublishing(false)
     }
@@ -599,6 +599,10 @@ export function PostVisionStudio({
 
   const copyShareLink = async () => {
     if (!publishResult) return
+    if (publishResult.source === 'local') {
+      showToast('这条记录仅保存在本机，未生成可分享链接')
+      return
+    }
     await writeClipboard(publishResult.link)
     setCopied(true)
     showToast('分享链接已复制')
@@ -617,6 +621,10 @@ export function PostVisionStudio({
     setMine(listMyVisions())
     setConfirmCode(null)
     setDeleting(null)
+    if (source === 'cloud-failed') {
+      showToast('云端暂时不可达，已保留本机记录和撤回凭证，请稍后再试')
+      return
+    }
     showToast(source === 'cloud' ? '已从电台撤回，本机也清掉了' : '已从本机移除')
   }
 

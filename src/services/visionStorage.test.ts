@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { fitLocalBudget } from './visionApi'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { deleteMyVision, fitLocalBudget } from './visionApi'
 import type { StoredVision, VisionPacket } from '../types/vision'
 
 function packetOf(code: string, imageSize: number): VisionPacket {
@@ -54,5 +54,54 @@ describe('fitLocalBudget', () => {
   it('never exceeds the local cap of 24 entries', () => {
     const list = Array.from({ length: 40 }, (_, index) => entryOf(`S${index}`, 10, 40 - index))
     expect(fitLocalBudget(list)).toHaveLength(24)
+  })
+})
+
+function createMemoryStorage() {
+  const store = new Map<string, string>()
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value)
+    },
+    removeItem: (key: string) => {
+      store.delete(key)
+    },
+    clear: () => {
+      store.clear()
+    },
+  }
+}
+
+describe('deleteMyVision', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the local entry and owner token when the cloud delete fails', async () => {
+    const localStorage = createMemoryStorage()
+    Object.defineProperty(globalThis, 'window', {
+      value: { localStorage },
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: localStorage,
+      configurable: true,
+    })
+    const ownerToken = 'a'.repeat(48)
+    const entry: StoredVision = {
+      ...entryOf('ABC234', 200, 1),
+      origin: 'cloud',
+      ownerToken,
+    }
+    localStorage.setItem('vision6371:packets:v1', JSON.stringify([entry]))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+
+    await expect(deleteMyVision('ABC234')).resolves.toBe('cloud-failed')
+
+    const stored = JSON.parse(localStorage.getItem('vision6371:packets:v1') ?? '[]') as StoredVision[]
+    expect(stored).toHaveLength(1)
+    expect(stored[0].code).toBe('ABC234')
+    expect(stored[0].ownerToken).toBe(ownerToken)
   })
 })

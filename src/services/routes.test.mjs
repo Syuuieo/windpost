@@ -270,6 +270,49 @@ describe('POST + GET ownership handling', () => {
       }),
     ).rejects.toMatchObject({ code: 'rate_limited', status: 429 })
   })
+
+  it('creates private links with 24-char high-entropy codes and keeps them readable', async () => {
+    const { app } = setup()
+    const created = await call(app, '/api/visions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+    })
+    expect(created.status).toBe(201)
+    const { code } = await created.json()
+    expect(code).toMatch(/^[A-Z2-9]{24}$/)
+
+    const read = await call(app, `/api/visions/${code}`, { method: 'GET' })
+    expect(read.status).toBe(200)
+    expect((await read.json()).visibility).toBe('private')
+  })
+
+  it('rate limits writes per client ip without blocking other visitors', async () => {
+    const { app } = setup()
+    const headers = { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' }
+    for (let index = 0; index < 8; index += 1) {
+      const response = await call(app, '/api/visions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+      })
+      expect(response.status).toBe(201)
+    }
+    await expect(
+      call(app, '/api/visions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+      }),
+    ).rejects.toMatchObject({ code: 'rate_limited', status: 429 })
+
+    const other = await call(app, '/api/visions', {
+      method: 'POST',
+      headers: { ...headers, 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+    })
+    expect(other.status).toBe(201)
+  })
 })
 
 describe('Admin API', () => {

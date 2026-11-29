@@ -97,19 +97,17 @@ export function saveStoryRelay(state: StoryRelayState): void {
     relayedCities: [...new Set(state.relayedCities)].slice(0, 24),
     lastCityWhisper: state.lastCityWhisper,
   }
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
-  } catch {
+  let memories = normalized.memories
+  while (true) {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({
-          ...normalized,
-          memories: [],
-        }),
+        JSON.stringify({ ...normalized, memories }),
       )
+      return
     } catch {
-      /* storage disabled or completely full */
+      if (memories.length === 0) return
+      memories = memories.slice(1)
     }
   }
 }

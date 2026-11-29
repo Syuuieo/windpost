@@ -259,7 +259,13 @@ export function SignalViewer({
   const withdrawMine = async () => {
     if (withdrawing) return
     setWithdrawing(true)
-    await deleteMyVision(signal.code)
+    const result = await deleteMyVision(signal.code)
+    if (result === 'cloud-failed') {
+      setWithdrawing(false)
+      setWithdrawArmed(false)
+      showToast('云端暂时不可达，已保留本机记录和撤回凭证，请稍后再试')
+      return
+    }
     onDeleted?.(signal.code)
     onClose()
   }

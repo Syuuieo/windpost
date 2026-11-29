@@ -19,6 +19,8 @@ export function PublishResultModal({
   onOpenPostcard,
   onOpenRadio,
 }: PublishResultModalProps) {
+  const locallyOnly = result.source === 'local'
+
   return (
     <div
       className="fixed inset-0 z-[75] flex items-center justify-center bg-[#060c1a]/80 px-4 backdrop-blur-md"
@@ -51,34 +53,44 @@ export function PublishResultModal({
           </div>
         </div>
 
-        <div className="mt-4 rounded-2xl border border-white/12 bg-[#081022]/85 p-3">
-          <div className="font-serif text-[12px] text-white/65">
-            分享链接 · 把这双眼睛交给想分享的人
+        {locallyOnly ? (
+          <div className="mt-4 rounded-2xl border border-amber-300/25 bg-amber-300/[0.06] p-3">
+            <div className="font-serif text-[12px] text-amber-100/90">仅保存在本机 · 未上传</div>
+            <p className="mt-1.5 font-serif text-[11.5px] leading-relaxed text-white/55">
+              这次没有连上云端。记录编号 {result.code} 只存在当前浏览器，换设备或清理浏览器后将无法打开。
+              可先冲印明信片，稍后联网再重新投递。
+            </p>
           </div>
-          <div className="mt-2 flex items-center gap-2">
-            <input
-              readOnly
-              value={result.link}
-              onFocus={(event) => event.currentTarget.select()}
-              className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#060c1a] px-3 py-2 font-mono text-[11.5px] text-signal outline-none"
-              aria-label="分享链接"
-            />
-            <button
-              type="button"
-              onClick={onCopyLink}
-              className="shrink-0 rounded-xl border border-signal/40 bg-signal/15 px-3.5 py-2 font-serif text-[12px] text-signal transition hover:bg-signal/25"
-            >
-              {copied ? '已复制' : '复制'}
-            </button>
+        ) : (
+          <div className="mt-4 rounded-2xl border border-white/12 bg-[#081022]/85 p-3">
+            <div className="font-serif text-[12px] text-white/65">
+              分享链接 · 把这双眼睛交给想分享的人
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <input
+                readOnly
+                value={result.link}
+                onFocus={(event) => event.currentTarget.select()}
+                className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#060c1a] px-3 py-2 font-mono text-[11.5px] text-signal outline-none"
+                aria-label="分享链接"
+              />
+              <button
+                type="button"
+                onClick={onCopyLink}
+                className="shrink-0 rounded-xl border border-signal/40 bg-signal/15 px-3.5 py-2 font-serif text-[12px] text-signal transition hover:bg-signal/25"
+              >
+                {copied ? '已复制' : '复制'}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <p className="mt-4 font-serif text-[13px] leading-[1.85] text-white/75">
-          {result.visibility === 'private'
-            ? '这是一枚私密视界，只有拿到这条链接的人才能打开它。'
-            : result.source === 'cloud'
-              ? `它已经点亮在 ${result.signal.packet.city} 的地图上，任何人打开电台都能借用这一秒的风景。`
-              : '这枚视界已保存在当前设备，分享链接同样可以打开查看。'}
+          {locallyOnly
+            ? '这枚视界只保存在当前设备，没有生成可分享的云端链接。'
+            : result.visibility === 'private'
+              ? '这是一枚私密视界，只有拿到这条链接的人才能打开它。'
+              : `它已经点亮在 ${result.signal.packet.city} 的地图上，任何人打开电台都能借用这一秒的风景。`}
         </p>
 
         <div className="mt-5 flex flex-wrap justify-end gap-2">
@@ -99,7 +111,7 @@ export function PublishResultModal({
           >
             冲印明信片
           </button>
-          {result.visibility === 'public' && (
+          {result.visibility === 'public' && !locallyOnly && (
             <button
               type="button"
               className="rounded-full bg-signal px-5 py-2 font-serif text-[12.5px] font-medium text-[#170f07] transition hover:brightness-105"

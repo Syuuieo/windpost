@@ -25,3 +25,6 @@ dist-ssr
 
 # Qoder Sites 本地描述文件（每次发布会改写）
 *.qoder.site
+
+# Automated WebGL visual QA screenshots
+.qa-screenshots/

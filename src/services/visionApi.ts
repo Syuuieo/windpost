@@ -268,6 +268,8 @@ async function requestJson<T>(path: string, init?: RequestInit, timeout = TIMEOU
       },
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const contentType = response.headers.get('content-type') ?? ''
+    if (!contentType.includes('application/json')) throw new Error('NON_JSON_RESPONSE')
     const data: unknown = await response.json()
     if (!isRecord(data)) throw new Error('INVALID_RESPONSE')
     return data as T
@@ -341,30 +343,42 @@ export function previewLocalSignals(sort: 'new' | 'hot' = 'new') {
   return localFeed(sort)
 }
 
-export async function listRadioSignals(sort: 'new' | 'hot' = 'new'): Promise<RadioFeed> {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('OFFLINE')
-    const data = await requestJson<{ items?: unknown[] }>(`${API_BASE}?sort=${sort}&limit=32`, undefined, TIMEOUT_LIST)
-    if (!Array.isArray(data.items)) throw new Error('INVALID_RESPONSE')
-    const cloud = data.items
-      .map(decodePreview)
-      .filter((item): item is RadioSignalPreview => item !== null)
-    const local = readStored().map(storedToPreview).filter((item) => item.visibility === 'public')
-    const seeds = listSeedPreviews().map((item) => {
-      const boost = localBoost(item.code)
-      return boost ? { ...item, hearts: item.hearts + (Number.isFinite(boost.added) ? boost.added : 0) } : item
-    })
-    const seen = new Set<string>()
-    const merged = [...cloud, ...local, ...seeds].filter((item) => {
-      const key = item.code.toUpperCase()
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    return { items: sortSignals(merged, sort), source: 'cloud' }
-  } catch {
-    return { items: localFeed(sort), source: 'local' }
-  }
+const inFlightListFeeds = new Map<'new' | 'hot', Promise<RadioFeed>>()
+
+export function listRadioSignals(sort: 'new' | 'hot' = 'new'): Promise<RadioFeed> {
+  const existing = inFlightListFeeds.get(sort)
+  if (existing) return existing
+
+  const promise = (async (): Promise<RadioFeed> => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('OFFLINE')
+      const data = await requestJson<{ items?: unknown[] }>(`${API_BASE}?sort=${sort}&limit=32`, undefined, TIMEOUT_LIST)
+      if (!Array.isArray(data.items)) throw new Error('INVALID_RESPONSE')
+      const cloud = data.items
+        .map(decodePreview)
+        .filter((item): item is RadioSignalPreview => item !== null)
+      const local = readStored().map(storedToPreview).filter((item) => item.visibility === 'public')
+      const seeds = listSeedPreviews().map((item) => {
+        const boost = localBoost(item.code)
+        return boost ? { ...item, hearts: item.hearts + (Number.isFinite(boost.added) ? boost.added : 0) } : item
+      })
+      const seen = new Set<string>()
+      const merged = [...cloud, ...local, ...seeds].filter((item) => {
+        const key = item.code.toUpperCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      return { items: sortSignals(merged, sort), source: 'cloud' }
+    } catch {
+      return { items: localFeed(sort), source: 'local' }
+    } finally {
+      inFlightListFeeds.delete(sort)
+    }
+  })()
+
+  inFlightListFeeds.set(sort, promise)
+  return promise
 }
 
 async function hydrateStoredSignal(item: StoredVision): Promise<RadioSignal> {
@@ -414,7 +428,7 @@ export async function publishRadioSignal(packet: VisionPacket, visibility: Visio
       method: 'POST',
       body: JSON.stringify({ packet, thumbnail, visibility }),
     }, TIMEOUT_PUBLISH)
-    if (typeof data.code !== 'string' || !/^[A-Z2-9]{6}$/.test(data.code)) throw new Error('INVALID_RESPONSE')
+    if (typeof data.code !== 'string' || !/^[A-Z2-9]{6,24}$/.test(data.code)) throw new Error('INVALID_RESPONSE')
     const signal: RadioSignal = { ...signalBase, code: data.code }
     const ownerToken = typeof data.ownerToken === 'string' && /^[0-9a-f]{48}$/.test(data.ownerToken)
       ? data.ownerToken
@@ -546,7 +560,7 @@ export function ownsLocalVision(code: string): boolean {
   return Boolean(entry?.ownerToken)
 }
 
-export async function deleteMyVision(code: string): Promise<'cloud' | 'local'> {
+export async function deleteMyVision(code: string): Promise<'cloud' | 'local' | 'cloud-failed'> {
   const key = code.trim().toUpperCase()
   const entry = readStored().find((item) => item.code.toUpperCase() === key)
   let source: 'cloud' | 'local' = 'local'
@@ -558,7 +572,7 @@ export async function deleteMyVision(code: string): Promise<'cloud' | 'local'> {
       }, TIMEOUT_SIGNAL)
       source = 'cloud'
     } catch {
-      /* 云端不可达时只清本机，不打断访客 */
+      return 'cloud-failed'
     }
   }
   writeStored(readStored().filter((item) => item.code.toUpperCase() !== key))

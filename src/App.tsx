@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Soundscape } from './audio/soundscape'
 import { voicePlayer } from './audio/voicePlayer'
 import { CloudDiveOverlay, type CloudDiveMode } from './components/CloudDiveOverlay'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { TopNav } from './components/TopNav'
 import type { AlbumEntry, DioramaSceneId } from './services/albumStorage'
 import { markVisitDay } from './services/journey'
@@ -156,7 +157,7 @@ export default function App() {
         targetSub:
           mode === 'core'
             ? '6,371.4 KM · 落日六号地心耐压舱'
-            : '正在穿透对流云层 · 切入 3D 实景漫步',
+            : '正在切入 3D 实景世界',
         radioCode,
       })
     },
@@ -458,7 +459,9 @@ export default function App() {
         data-flash-safe={settings.flashSafe || calmMotion ? 'on' : 'off'}
       >
         <Suspense fallback={<ChannelLoading />}>
-          <AdminConsole onExit={exitAdmin} />
+          <ErrorBoundary>
+            <AdminConsole onExit={exitAdmin} />
+          </ErrorBoundary>
         </Suspense>
         <div className="grain-overlay" aria-hidden="true" />
       </div>
@@ -472,7 +475,8 @@ export default function App() {
       data-flash-safe={settings.flashSafe || calmMotion ? 'on' : 'off'}
     >
       <Suspense fallback={<ChannelLoading />}>
-        {signalCode ? (
+        <ErrorBoundary>
+          {signalCode ? (
           <SignalReceiver
             key={signalCode}
             code={signalCode}
@@ -556,6 +560,7 @@ export default function App() {
             )}
           </>
         )}
+        </ErrorBoundary>
       </Suspense>
 
       <TopNav

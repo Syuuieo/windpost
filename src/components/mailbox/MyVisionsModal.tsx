@@ -67,7 +67,7 @@ export function MyVisionsModal({
           </button>
         </div>
         <p className="mt-2.5 text-[11.5px] leading-relaxed text-white/45">
-          这里只列出这台设备寄出过的视野。撤回会同时删掉电台上的那一份；若此刻连不上云端，就只清本机，不会弹出错误。
+          这里只列出这台设备寄出过的视野。撤回会先尝试删除电台副本；若云端不可达，本机记录和撤回凭证都会保留，稍后可以再试。
         </p>
 
         {items.length === 0 ? (
@@ -108,13 +108,19 @@ export function MyVisionsModal({
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onCopyLink(buildShareLink(item.code))}
-                    className="rounded-full border border-white/18 px-3 py-1.5 font-serif text-[11.5px] text-white/75 transition hover:border-signal/55 hover:text-signal"
-                  >
-                    复制链接
-                  </button>
+                  {item.onCloud ? (
+                    <button
+                      type="button"
+                      onClick={() => onCopyLink(buildShareLink(item.code))}
+                      className="rounded-full border border-white/18 px-3 py-1.5 font-serif text-[11.5px] text-white/75 transition hover:border-signal/55 hover:text-signal"
+                    >
+                      复制链接
+                    </button>
+                  ) : (
+                    <span className="rounded-full border border-amber-300/20 px-2.5 py-1 text-[10.5px] text-amber-100/70">
+                      仅本机 · 不可分享
+                    </span>
+                  )}
                   {item.visibility === 'public' && (
                     <button
                       type="button"

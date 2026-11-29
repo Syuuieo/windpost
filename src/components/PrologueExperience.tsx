@@ -538,14 +538,21 @@ export function PrologueExperience({
     (actLabel: string, title: string) => {
       const dataUrl = sceneRef.current?.captureSnapshot()
       if (!dataUrl) return
-      setMemories((prev) => {
-        const next = [...prev.filter((item) => item.act !== actLabel), { act: actLabel, title, dataUrl }].slice(-6)
-        onRelayUpdate?.({ memories: next })
-        return next
-      })
+      setMemories((prev) =>
+        [...prev.filter((item) => item.act !== actLabel), { act: actLabel, title, dataUrl }].slice(-6),
+      )
     },
-    [onRelayUpdate],
+    [],
   )
+
+  const memoriesInitializedRef = useRef(false)
+  useEffect(() => {
+    if (!memoriesInitializedRef.current) {
+      memoriesInitializedRef.current = true
+      return
+    }
+    onRelayUpdate?.({ memories })
+  }, [memories, onRelayUpdate])
 
   useEffect(() => {
     activeRef.current = active
@@ -2244,6 +2251,7 @@ export function PrologueExperience({
     setEggsFound([])
     eggsRef.current = []
     setMemories([])
+    onRelayUpdate?.({ completedPrologue: false, promise: null, wish: null, cluesFound: [] })
     setEpilogueNote(null)
     setWishNote(null)
     setHover(null)

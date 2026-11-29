@@ -4,12 +4,22 @@ const MAX_IMAGE_CHARS = 4_600_000
 const MAX_VOICE_CHARS = 2_600_000
 const MAX_THUMBNAIL_CHARS = 360_000
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const PUBLIC_CODE_LENGTH = 6
+const PRIVATE_CODE_LENGTH = 24
 const PARTICLES = new Set(['rain', 'firefly', 'snow', 'dust', 'none'])
 const AMBIENCES = new Set(['wind', 'rain', 'ocean', 'cicada', 'night', 'library', 'snow', 'city', 'none'])
 const FRAME_IDS = new Set(['navy-gold', 'warm-paper', 'aurora-air'])
 const MAX_ECHOES = 24
 const PUBLIC_BURST_WINDOW_MS = 10 * 60 * 1000
 const PUBLIC_BURST_LIMIT = 40
+const CLIENT_WRITE_WINDOW_MS = 10 * 60 * 1000
+const CLIENT_WRITE_LIMIT = 8
+const CLIENT_HEARTBEAT_WINDOW_MS = 60 * 1000
+const CLIENT_HEARTBEAT_LIMIT = 60
+const CLIENT_READ_WINDOW_MS = 60 * 1000
+const CLIENT_READ_LIMIT = 120
+const CLIENT_ADMIN_WINDOW_MS = 60 * 1000
+const CLIENT_ADMIN_LIMIT = 20
 const HEARTBEAT_ECHO_WINDOW_MS = 60 * 1000
 const HEARTBEAT_ECHO_BURST_LIMIT = 12
 const ADMIN_FETCH_LIMIT = 200
@@ -51,8 +61,8 @@ function voiceData(value, max) {
     && /^data:audio\/[a-z0-9.+-]+(?:;[^,]*)?;base64,/i.test(value)
 }
 
-function makeCode() {
-  const bytes = crypto.getRandomValues(new Uint8Array(6))
+function makeCode(length = PUBLIC_CODE_LENGTH) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length))
   let code = ''
   for (const byte of bytes) code += CODE_ALPHABET[byte % CODE_ALPHABET.length]
   return code
@@ -151,7 +161,40 @@ export function application({ db, BackendError, adminToken = '' }) {
     return result.data
   }
 
+  const clientBuckets = new Map()
+
+  function clientKey(request, scope) {
+    const direct =
+      (request.headers.get('cf-connecting-ip') ?? request.headers.get('x-real-ip') ?? '').trim()
+    const forwardedParts = (request.headers.get('x-forwarded-for') ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+    const ip = direct || forwardedParts[forwardedParts.length - 1] || ''
+    return ip ? `${scope}:${ip}` : null
+  }
+
+  function assertClientLimit(request, scope, limit, windowMs) {
+    const key = clientKey(request, scope)
+    if (!key) return
+    const now = Date.now()
+    const current = clientBuckets.get(key)
+    if (!current || current.resetAt <= now) {
+      clientBuckets.set(key, { count: 1, resetAt: now + windowMs })
+      return
+    }
+    if (current.count >= limit) fail('rate_limited', 429)
+    current.count += 1
+    if (clientBuckets.size > 4096) {
+      for (const [bucketKey, bucket] of clientBuckets) {
+        if (bucket.resetAt <= now) clientBuckets.delete(bucketKey)
+      }
+      if (clientBuckets.size > 4096) clientBuckets.clear()
+    }
+  }
+
   function assertAdmin(request) {
+    assertClientLimit(request, 'admin', CLIENT_ADMIN_LIMIT, CLIENT_ADMIN_WINDOW_MS)
     const expected = typeof adminToken === 'string' ? adminToken.trim() : ''
     if (expected.length < 8) fail('admin_unconfigured', 503)
     const provided = (request.headers.get('x-admin-token') ?? '').trim()
@@ -208,10 +251,10 @@ export function application({ db, BackendError, adminToken = '' }) {
     return (found ?? []).map(echoOf)
   }
 
-  async function assertPublicQuota() {
+  async function assertCreateQuota(visibility) {
     const recent = rows(await db.from('visions')
       .select('created_at')
-      .eq('visibility', 'public')
+      .eq('visibility', visibility)
       .order('created_at', { ascending: false })
       .limit(PUBLIC_BURST_LIMIT))
     if (!recent || recent.length < PUBLIC_BURST_LIMIT) return
@@ -226,7 +269,7 @@ export function application({ db, BackendError, adminToken = '' }) {
     const packet = cleanPacket(body.packet)
     if (!packet) fail('invalid_input', 400)
     const visibility = body.visibility === 'private' ? 'private' : 'public'
-    if (visibility === 'public') await assertPublicQuota()
+    await assertCreateQuota(visibility)
     let thumbnail
     if (body.thumbnail != null) {
       if (!imageData(body.thumbnail, MAX_THUMBNAIL_CHARS)) fail('invalid_input', 400)
@@ -255,7 +298,7 @@ export function application({ db, BackendError, adminToken = '' }) {
       owner_token: ownerToken,
     }
     for (let attempt = 0; attempt < 8; attempt += 1) {
-      const code = makeCode()
+      const code = makeCode(visibility === 'private' ? PRIVATE_CODE_LENGTH : PUBLIC_CODE_LENGTH)
       const inserted = rows(await db.from('visions')
         .insertIfAbsent({ ...record, code }, { onConflict: 'code' })
         .select('code,created_at'))
@@ -400,8 +443,8 @@ export function application({ db, BackendError, adminToken = '' }) {
       })
     }
 
-    const adminVision = path.match(/^\/api\/admin\/visions\/([A-Za-z0-9]{6})$/)
-    if (adminVision && /^[A-Z2-9]{6}$/.test(adminVision[1].toUpperCase())) {
+    const adminVision = path.match(/^\/api\/admin\/visions\/([A-Za-z0-9]{6,24})$/)
+    if (adminVision && /^[A-Z2-9]{6,24}$/.test(adminVision[1].toUpperCase())) {
       const code = adminVision[1].toUpperCase()
       if (request.method === 'PATCH') {
         assertAdmin(request)
@@ -457,12 +500,14 @@ export function application({ db, BackendError, adminToken = '' }) {
     }
 
     if (path === '/api/visions' && request.method === 'POST') {
+      assertClientLimit(request, 'write', CLIENT_WRITE_LIMIT, CLIENT_WRITE_WINDOW_MS)
       const result = await createVision(await input(request))
       return json(result, 201)
     }
 
-    const heartbeat = path.match(/^\/api\/visions\/([A-Za-z0-9]{6})\/heartbeat$/)
-    if (heartbeat && request.method === 'POST' && /^[A-Z2-9]{6}$/.test(heartbeat[1].toUpperCase())) {
+    const heartbeat = path.match(/^\/api\/visions\/([A-Za-z0-9]{6,24})\/heartbeat$/)
+    if (heartbeat && request.method === 'POST' && /^[A-Z2-9]{6,24}$/.test(heartbeat[1].toUpperCase())) {
+      assertClientLimit(request, 'heartbeat', CLIENT_HEARTBEAT_LIMIT, CLIENT_HEARTBEAT_WINDOW_MS)
       const body = await input(request)
       const message = body?.message == null ? '' : body.message
       if (message !== '' && (typeof message !== 'string' || !message.trim() || message.trim().length > 120)) {
@@ -509,8 +554,8 @@ export function application({ db, BackendError, adminToken = '' }) {
       return json({ hearts, echoes: await recentEchoes(vision.id) })
     }
 
-    const signal = path.match(/^\/api\/visions\/([A-Za-z0-9]{6})$/)
-    if (signal && /^[A-Z2-9]{6}$/.test(signal[1].toUpperCase())) {
+    const signal = path.match(/^\/api\/visions\/([A-Za-z0-9]{6,24})$/)
+    if (signal && /^[A-Z2-9]{6,24}$/.test(signal[1].toUpperCase())) {
       const code = signal[1].toUpperCase()
 
       if (request.method === 'DELETE') {
@@ -526,6 +571,7 @@ export function application({ db, BackendError, adminToken = '' }) {
       }
 
       if (request.method === 'GET') {
+        assertClientLimit(request, 'signal', CLIENT_READ_LIMIT, CLIENT_READ_WINDOW_MS)
         const vision = await findVision(code)
         if (!vision) fail('not_found', 404)
         return json({

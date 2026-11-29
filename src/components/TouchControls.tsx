@@ -46,7 +46,7 @@ function Stick({ label, hint, onChange }: StickProps) {
         data-active="off"
         role="application"
         aria-label={label}
-        className="touch-none relative h-[104px] w-[104px] rounded-full border border-white/18 bg-[#0b1224]/45 backdrop-blur-sm transition-colors data-[active=on]:border-signal/55 data-[active=on]:bg-signal/10"
+        className="touch-none relative h-[104px] w-[104px] rounded-full border border-white/25 bg-[#060c1a]/72 shadow-[0_10px_32px_-12px_rgba(0,0,0,0.85)] backdrop-blur-sm transition-colors data-[active=on]:border-signal/65 data-[active=on]:bg-signal/15"
         onPointerDown={(event) => {
           if (activeId.current !== null) return
           const rect = event.currentTarget.getBoundingClientRect()
@@ -76,7 +76,7 @@ function Stick({ label, hint, onChange }: StickProps) {
           className="pointer-events-none absolute left-1/2 top-1/2 h-11 w-11 -translate-x-1/2 -translate-y-1/2 rounded-full border border-signal/45 bg-signal/25 shadow-[0_4px_16px_-4px_rgba(242,194,139,0.6)]"
         />
       </div>
-      <div className="mt-1.5 font-serif text-[10.5px] tracking-[0.14em] text-white/45">{hint}</div>
+      <div className="mt-1.5 w-fit rounded-full border border-white/10 bg-[#060c1a]/55 px-2 py-0.5 font-serif text-[10.5px] tracking-[0.14em] text-white/80 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">{hint}</div>
     </div>
   )
 }
