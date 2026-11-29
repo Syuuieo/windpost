@@ -1,4 +1,4 @@
-export const APP_VERSION = '5.1.1'
+export const APP_VERSION = '5.1.2'
 
 export interface ChangelogEntry {
   version: string
@@ -8,6 +8,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '5.1.2',
+    date: '2026-11-29',
+    title: '5.1.2 世界/音频架构拆分、相册韧性与视觉收敛',
+    items: [
+      '拆出世界清单与调色板、渲染相机/帧保护/HDRI/后期/场景释放模块、共享音频上下文与种子绘制数据，12 个世界行为保持不变。',
+      '相册在 IndexedDB 媒体缺失时保留条目并显示 MEDIA OFFLINE 占位，不再因为一次读取失败让照片从列表里静默消失。',
+      '视觉收敛：阿格拉降低曝光与 Bloom、压暗大理石基色；京都石钵移出默认视线；地球城市名改为悬停/选中显示，城市胶囊在桌面换行，标题不再断行。',
+      '验证：TypeScript strict、0 lint、104 个测试、生产构建与 12 世界 WebGL 冒烟验收全部通过。',
+    ],
+  },
   {
     version: '5.1.1',
     date: '2026-11-29',
