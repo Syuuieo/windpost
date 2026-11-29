@@ -39,14 +39,23 @@ function disposeTexture(texture: unknown, keep: ReadonlySet<THREE.Texture>) {
   }
 }
 
+function disposeUniformValue(value: unknown, keep: ReadonlySet<THREE.Texture>) {
+  if (Array.isArray(value)) {
+    value.forEach((item) => disposeTexture(item, keep))
+    return
+  }
+  disposeTexture(value, keep)
+}
+
 function disposeMaterial(material: THREE.Material, keep: ReadonlySet<THREE.Texture>) {
   for (const slot of MATERIAL_TEXTURE_SLOTS) {
     disposeTexture((material as unknown as Record<string, unknown>)[slot], keep)
   }
   const uniforms = (material as THREE.ShaderMaterial).uniforms
   if (uniforms) {
-    for (const value of Object.values(uniforms)) {
-      disposeTexture(value, keep)
+    for (const entry of Object.values(uniforms)) {
+      if (!entry || typeof entry !== 'object') continue
+      disposeUniformValue((entry as { value?: unknown }).value, keep)
     }
   }
   material.dispose()

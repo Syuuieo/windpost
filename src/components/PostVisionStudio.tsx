@@ -27,6 +27,7 @@ import {
   type CardFrameMeta,
 } from '../data/mailboxData'
 import { loadAlbum, loadAlbumAsync, subscribeAlbum, type AlbumEntry } from '../services/albumStorage'
+import { cityProfileFor } from '../data/legacyCityCompat'
 import { countVisionSent } from '../services/journey'
 import { deleteMyVision, listMyVisions, publishRadioSignal, type MyVision } from '../services/visionApi'
 import { compressImage, dataUrlBytes, formatBytes } from '../utils/imageCompress'
@@ -80,6 +81,7 @@ export function PostVisionStudio({
   onConsumeInitialEntry,
 }: PostVisionStudioProps) {
   const firstPreset = VISION_PRESETS[0]
+  const initialCityProfile = initialAlbumEntry ? cityProfileFor(initialAlbumEntry.city) : null
   const [mixer] = useState(() => new AmbientMixer())
   const [packetId] = useState(makeId)
   const [createdAt, setCreatedAt] = useState(() => Date.now())
@@ -129,19 +131,11 @@ export function PostVisionStudio({
   )
   const [ambience, setAmbience] = useState<AmbientKind>(() => {
     if (!initialAlbumEntry) return firstPreset.ambience
-    if (initialAlbumEntry.city.includes('悉尼') || initialAlbumEntry.city.includes('夏威夷')) return 'ocean'
-    if (initialAlbumEntry.city.includes('哈尔滨')) return 'snow'
-    if (initialAlbumEntry.city.includes('南京')) return 'library'
-    if (initialAlbumEntry.city.includes('上海')) return 'city'
-    return 'wind'
+    return initialCityProfile?.ambience ?? 'wind'
   })
   const [tempC, setTempC] = useState(() => {
     if (!initialAlbumEntry) return firstPreset.tempC
-    if (initialAlbumEntry.city.includes('哈尔滨')) return -7
-    if (initialAlbumEntry.city.includes('洛杉矶')) return 21
-    if (initialAlbumEntry.city.includes('悉尼')) return 28
-    if (initialAlbumEntry.city.includes('夏威夷')) return 27
-    return 18
+    return initialCityProfile?.tempC ?? 18
   })
   const [windLevel, setWindLevel] = useState(firstPreset.windLevel)
   const [scent, setScent] = useState(firstPreset.scentTag)

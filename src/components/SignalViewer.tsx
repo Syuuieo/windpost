@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AmbientMixer } from '../audio/ambientMixer'
 import { signatureFor, type SignatureEffect } from '../data/citySignature'
+import { liveStoryForCity } from '../data/legacyCityCompat'
 import { LOCAL_STAMPS } from '../data/mailboxData'
 import { countEcho, countHeartbeat } from '../services/journey'
 import { deleteMyVision, ownsLocalVision, sendRadioHeartbeat } from '../services/visionApi'
@@ -42,34 +43,9 @@ function mergeEchoes(base: VisionEcho[], incoming: VisionEcho[]) {
 }
 
 function liveStoryForInteract(city: string, kind: 'lamp' | 'star' | 'ripple' | 'snow'): string {
+  const known = liveStoryForCity(city, kind)
+  if (known) return known
   const c = city.trim()
-  if (c.includes('洛杉矶') || c.includes('格里菲斯')) {
-    return kind === 'star'
-      ? '格里菲斯天文台实况：三座铜绿穹顶映着紫金晚霞，天顶刚刚亮起《爱乐之城》第一批星子。'
-      : '好莱坞山实况：复古路灯下爵士钢琴声顺着山坡流下去，山下百万点洛杉矶灯海正在苏醒。'
-  }
-  if (c.includes('悉尼')) {
-    return kind === 'ripple'
-      ? '悉尼港实况：海湾正有渡轮与帆船穿过，28°C 的海风推开一层层白浪。'
-      : '悉尼海港大桥实况：桥上车流与霓虹依次亮起，熙熙攘攘穿过盛夏傍晚。'
-  }
-  if (c.includes('夏威夷')) {
-    return kind === 'ripple'
-      ? '夏威夷椰林实况：珊瑚鱼跃出蓝绿浅海，岸边椰树摇下一阵清甜海风。'
-      : '夏威夷栈桥实况：晚霞把火山崖染成橘红，沙滩上的椰林灯一盏盏亮起。'
-  }
-  if (c.includes('哈尔滨')) {
-    return '哈尔滨街头实况：零下七度的初雪飘过红砖穹顶，行人呵出的白雾映着暖黄路灯。'
-  }
-  if (c.includes('南京') || c.includes('图书馆')) {
-    return '南京自习室实况：窗边正有人轻轻翻动书页，玻璃外滴着细密温柔的晚雨。'
-  }
-  if (c.includes('上海')) {
-    return '上海外滩实况：江岸人群熙攘走过石栏杆，对岸灯光秀随海关大钟一起亮起。'
-  }
-  if (c.includes('拉萨') || c.includes('西藏')) {
-    return '西藏高原实况：零下几度的晴朗夜空干净透明，头顶银河正一颗接一颗点亮。'
-  }
   const defaults: Record<typeof kind, string> = {
     lamp: `${c || '城市'}实况：几扇窗前刚亮起暖灯，有人正端着热茶看向街灯。`,
     star: `${c || '夜空'}实况：天边划过微弱星辉，远处依然有旅人抬头望向同一个方向。`,

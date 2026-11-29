@@ -26,6 +26,7 @@ import {
   type SkyDomeHandle,
 } from './diorama/materials'
 import { DioramaWeatherSystem } from './diorama/weather'
+import { echoAnchorsFor, type EchoTokenEvent, type EchoTokenPayload } from './diorama/echoTokens'
 import {
   clamp,
   computeDioramaFraming,
@@ -66,6 +67,8 @@ export interface DioramaWorldOptions {
   onRideChange?: (riding: boolean) => void
   bloomEnabled?: boolean
   quality?: QualityTier
+  onPlayerPose?: (x: number, z: number, yaw: number) => void
+  onEchoToken?: (event: EchoTokenEvent) => void
 }
 
 interface InteractiveNode {
@@ -208,6 +211,17 @@ export class DioramaWorld {
   private onContextLost?: (lost: boolean) => void
   private onModeChange?: (mode: DioramaCameraMode) => void
   private onRideChange?: (riding: boolean) => void
+  private onPlayerPose?: (x: number, z: number, yaw: number) => void
+  private onEchoToken?: (event: EchoTokenEvent) => void
+  private echoGroup: THREE.Group | null = null
+  private echoRuntimes: {
+    payload: EchoTokenPayload
+    group: THREE.Group
+    glow: THREE.Sprite
+    baseY: number
+    phase: number
+  }[] = []
+  private echoNearSeen = new Map<string, number>()
   private inputPaused = false
   private flowPaused = false
   private timeOfDay = 18.1
@@ -337,6 +351,8 @@ export class DioramaWorld {
     this.onContextLost = onContextLost
     this.onModeChange = options?.onModeChange
     this.onRideChange = options?.onRideChange
+    this.onPlayerPose = options?.onPlayerPose
+    this.onEchoToken = options?.onEchoToken
     this.bloomEnabled = options?.bloomEnabled ?? true
     this.quality = options?.quality ?? 'auto'
     this.lowQuality = this.resolveLowQuality()
@@ -1091,6 +1107,9 @@ export class DioramaWorld {
 
   loadScene(id: DioramaSceneId, preAwakened = false) {
     this.sceneId = id
+    this.echoGroup = null
+    this.echoRuntimes = []
+    this.echoNearSeen.clear()
     this.renderer.toneMappingExposure = id === 'agra' ? 0.6 : 0.92
     this.interactionCount = 0
     this.interactives = []
@@ -1251,6 +1270,129 @@ export class DioramaWorld {
     } else {
       this.resetView()
     }
+  }
+
+  setEchoTokens(tokens: EchoTokenPayload[]) {
+    this.clearEchoTokens()
+    if (this.disposed || tokens.length === 0) return
+    const meta = DIORAMA_SCENES.find((scene) => scene.id === this.sceneId) ?? DIORAMA_SCENES[0]
+    const anchors = echoAnchorsFor(this.sceneId, meta.walkView.pos)
+    const group = new THREE.Group()
+    group.name = 'echo-token-layer'
+    this.echoGroup = group
+    this.worldGroup.add(group)
+
+    tokens.slice(0, anchors.length).forEach((payload, index) => {
+      const anchor = anchors[index]
+      const ground = this.walkHeightSampler?.(anchor.x, anchor.z) ?? 0
+      const baseY = ground + 1.35
+      const item = new THREE.Group()
+      item.position.set(anchor.x, baseY, anchor.z)
+      item.rotation.y = 0.35 + index * 0.8
+      item.userData.echoToken = payload.id
+
+      const card = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.36, 0.235),
+        new THREE.MeshStandardMaterial({
+          color: '#f6dfb8',
+          emissive: '#d9a05f',
+          emissiveIntensity: 0.62,
+          roughness: 0.58,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.94,
+          side: THREE.DoubleSide,
+        }),
+      )
+      const flapShape = new THREE.Shape()
+      flapShape.moveTo(-0.18, 0.117)
+      flapShape.lineTo(0, -0.012)
+      flapShape.lineTo(0.18, 0.117)
+      flapShape.closePath()
+      const flap = new THREE.Mesh(
+        new THREE.ShapeGeometry(flapShape),
+        new THREE.MeshStandardMaterial({
+          color: '#e5c193',
+          emissive: '#c98d55',
+          emissiveIntensity: 0.32,
+          roughness: 0.72,
+          side: THREE.DoubleSide,
+        }),
+      )
+      flap.position.z = 0.003
+      const seal = new THREE.Mesh(
+        new THREE.CircleGeometry(0.048, 16),
+        new THREE.MeshBasicMaterial({ color: '#b5462f' }),
+      )
+      seal.position.set(0, -0.004, 0.008)
+      const sealCore = new THREE.Mesh(
+        new THREE.CircleGeometry(0.017, 10),
+        new THREE.MeshBasicMaterial({ color: '#f3cc83' }),
+      )
+      sealCore.position.set(0, -0.004, 0.011)
+      const chime = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.005, 0.005, 0.1, 5),
+        new THREE.MeshStandardMaterial({
+          color: '#d6b070',
+          emissive: '#8f6b32',
+          emissiveIntensity: 0.35,
+          roughness: 0.35,
+          metalness: 0.7,
+        }),
+      )
+      chime.position.set(0.12, -0.17, 0)
+      const chimeBell = new THREE.Mesh(
+        new THREE.ConeGeometry(0.035, 0.06, 8),
+        new THREE.MeshStandardMaterial({
+          color: '#dcb573',
+          emissive: '#a37b3c',
+          emissiveIntensity: 0.4,
+          roughness: 0.3,
+          metalness: 0.8,
+        }),
+      )
+      chimeBell.position.set(0.12, -0.245, 0)
+      const glow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.textures.glowHalo,
+          color: '#f7d9a8',
+          transparent: true,
+          opacity: 0.32,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      )
+      glow.scale.set(0.7, 0.7, 1)
+      item.add(card, flap, seal, sealCore, chime, chimeBell, glow)
+      group.add(item)
+
+      this.echoRuntimes.push({
+        payload,
+        group: item,
+        glow,
+        baseY,
+        phase: index * 1.7,
+      })
+
+      this.registerInteractive(item, {
+        onClick: () => {
+          this.onEchoToken?.({ ...payload, source: 'click' })
+          return { label: '拾起一封旅人的回声', sfx: 'lamp' as const }
+        },
+      })
+    })
+  }
+
+  clearEchoTokens() {
+    const group = this.echoGroup
+    this.echoGroup = null
+    this.echoRuntimes = []
+    this.echoNearSeen.clear()
+    if (!group) return
+    this.worldGroup.remove(group)
+    disposeSceneTree(group, { keepTextures: this.sharedTextures })
+    this.interactives = this.interactives.filter((node) => node.mesh !== group && node.mesh.parent !== group)
+    this.hitMeshes = this.hitMeshes.filter((mesh) => mesh !== group && mesh.parent !== group)
   }
 
   private registerInteractive(mesh: THREE.Object3D, opts: InteractiveRegistration) {
@@ -1818,6 +1960,27 @@ export class DioramaWorld {
         },
         dt,
       )
+    }
+
+    this.onPlayerPose?.(this.walkPos.x, this.walkPos.z, this.walkYaw)
+
+    if (this.echoRuntimes.length > 0) {
+      const now = performance.now()
+      for (const token of this.echoRuntimes) {
+        token.group.position.y = token.baseY + Math.sin(elapsed * 1.6 + token.phase) * 0.07
+        token.group.rotation.y += dt * 0.32
+        token.glow.material.opacity = 0.26 + (Math.sin(elapsed * 2.1 + token.phase) + 1) * 0.06
+        if (!this.walkMode) continue
+        const distance = Math.hypot(
+          this.walkPos.x - token.group.position.x,
+          this.walkPos.z - token.group.position.z,
+        )
+        if (distance > 2.8) continue
+        const last = this.echoNearSeen.get(token.payload.id) ?? 0
+        if (now - last < 12_000) continue
+        this.echoNearSeen.set(token.payload.id, now)
+        this.onEchoToken?.({ ...token.payload, source: 'near' })
+      }
     }
 
     const targetRoll = this.flightMode ? -rightInputForRoll * 0.075 : 0

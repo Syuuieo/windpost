@@ -54,11 +54,14 @@ npm run dev      # 启动本地开发服务
 npm run lint     # 运行 oxlint 代码体检
 npm run test     # 运行 Vitest 单元测试
 npm run build    # TypeScript 类型检查 + Vite 生产打包
+npm run qa:worlds # 12 座奇境 WebGL 冒烟验收（需本机 Edge）
 
 # （可选）使用阿里云百炼 Qwen-TTS 批量重新合成语音 MP3
 $env:DASHSCOPE_API_KEY="sk-你的百炼Key"
 node scripts/generate-voices.mjs
 ```
+
+GitHub Actions 在 `push` / `pull_request` 上自动执行 `npm ci` → `npm run lint` → `npm run test` → `npm run build`（见 `.github/workflows/ci.yml`）。
 
 ---
 
