@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AmbientMixer } from '../audio/ambientMixer'
 import { BreathDetector } from '../audio/breathDetector'
+import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from '../audio/audioContext'
 import type { Soundscape } from '../audio/soundscape'
 import {
   DIORAMA_SCENES,
@@ -167,7 +168,6 @@ export function DioramaExperience({
   const breathRef = useRef<BreathDetector | null>(null)
   const manualWindTimerRef = useRef<number | null>(null)
   const lastGustChimeRef = useRef(0)
-  const fallbackAudioRef = useRef<AudioContext | null>(null)
 
   const [album, setAlbum] = useState<AlbumEntry[]>(() => loadAlbum())
   const [albumOpen, setAlbumOpen] = useState(initialAlbumOpen)
@@ -270,17 +270,9 @@ export function DioramaExperience({
 
   const playFallbackChimeNote = useCallback((freq: number, timbre: ChimeTimbre) => {
     if (mutedRef.current || !Number.isFinite(freq) || freq <= 0) return
-    const AudioCtor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtor) return
-    if (!fallbackAudioRef.current) {
-      fallbackAudioRef.current = new AudioCtor()
-    }
-    const ctx = fallbackAudioRef.current
-    if (ctx.state === 'suspended') {
-      void ctx.resume()
-    }
+    const ctx = getSharedAudioContext()
+    if (!ctx) return
+    void resumeSharedAudio()
     const now = ctx.currentTime + 0.008
     const isPiano = timbre === 'piano'
     const dur = isPiano ? 1.5 : 2.2
@@ -305,7 +297,7 @@ export function DioramaExperience({
 
     osc.connect(env)
     over.connect(overGain).connect(env)
-    env.connect(lp).connect(ctx.destination)
+    env.connect(lp).connect(getSharedAudioOutput() ?? ctx.destination)
     osc.start(now)
     over.start(now)
     osc.stop(now + dur + 0.06)
@@ -487,8 +479,6 @@ export function DioramaExperience({
       if (manualWindTimerRef.current !== null) window.clearInterval(manualWindTimerRef.current)
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
       if (guideAutoHideRef.current !== null) window.clearTimeout(guideAutoHideRef.current)
-      void fallbackAudioRef.current?.close()
-      fallbackAudioRef.current = null
     }
   }, [mixer, quality, showToast])
 

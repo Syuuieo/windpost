@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react'
 import * as THREE from 'three'
+import { WORLD_SCENES } from '../worlds/scenes'
 
 export interface GlobeBeacon {
   id: string
@@ -1142,26 +1143,25 @@ function buildBeaconPin(_city: string, accentHex: number, featured = false): { r
   return { root, orbitalRing }
 }
 
-const LABEL_OFFSETS: Record<string, [number, number, number]> = {
-  哈尔滨: [0.2, 0.1, 0.2],
+const WORLD_LABEL_OFFSETS: Record<string, [number, number, number]> = Object.fromEntries(
+  WORLD_SCENES.map((scene) => [scene.city, scene.globeLabelOffset]),
+)
+
+/** 3D 奇境标签偏移由 manifest 派生；这里仅保留旧版 2D 城市与地球仪专用锚点。 */
+const LEGACY_LABEL_OFFSETS: Record<string, [number, number, number]> = {
   北京: [-0.22, 0.1, 0.22],
   青岛: [0.24, 0.08, 0.2],
   西安: [-0.22, 0.06, 0.22],
-  阿格拉: [0.24, 0.04, 0.2],
-  复活节岛: [-0.22, -0.06, 0.22],
   杭州: [0.26, -0.14, 0.2],
-  罗马: [-0.18, -0.1, 0.22],
   成都: [-0.24, -0.04, 0.2],
   拉萨: [-0.26, 0.06, 0.2],
-  大理: [-0.22, -0.15, 0.2],
-  格鲁吉亚: [-0.24, 0.08, 0.22],
   三亚: [0.2, -0.14, 0.2],
-  洛杉矶: [-0.24, 0.08, 0.22],
-  吉萨: [0.22, 0.08, 0.22],
-  雷克雅未克: [0.24, 0.08, 0.22],
   开普敦: [0.24, -0.08, 0.22],
-  京都: [0.26, 0.08, 0.22],
-  巴黎: [-0.22, 0.1, 0.22],
+}
+
+const LABEL_OFFSETS: Record<string, [number, number, number]> = {
+  ...WORLD_LABEL_OFFSETS,
+  ...LEGACY_LABEL_OFFSETS,
 }
 
 function labelOffsetFor(city: string): [number, number, number] {
@@ -2029,8 +2029,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             1,
           )
           const world = marker.group.getWorldPosition(tempPos).normalize()
-          // Show curated 3D world labels cleanly on front hemisphere; reveal non-curated labels on hover/selection to prevent clutter
-          marker.label.visible = featured ? world.z > -0.22 : active && world.z > -0.34
+          // Keep the globe uncluttered: labels appear on hover/selection; pins carry the map.
+          marker.label.visible = (active || hovered) && world.z > -0.34
           marker.ring.visible = world.z > -0.16
         })
 

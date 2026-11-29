@@ -236,7 +236,8 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
   buildContinuousRailing(g, rails, 'stone')
 
   const chozuya = createStoneChozuya(palette)
-  chozuya.position.set(-5.6, NEAR_PROMENADE_Y, 8.8)
+  chozuya.position.set(-11.6, NEAR_PROMENADE_Y, 8.8)
+  chozuya.rotation.y = 0.35
   g.add(chozuya)
 
   const bench = createParisianBench()

@@ -1,4 +1,5 @@
 import type { MemoryFrame } from './memoryStripExport'
+import { WORLD_SCENES } from '../worlds/scenes'
 
 export interface StoryRelayState {
   completedPrologue: boolean
@@ -22,27 +23,26 @@ export const DEFAULT_STORY_RELAY: StoryRelayState = {
   lastCityWhisper: null,
 }
 
-export const CITY_LINWEI_WHISPERS: Record<string, string> = {
+const WORLD_WHISPERS: Record<string, string> = Object.fromEntries(
+  WORLD_SCENES.filter((scene) => scene.whisper).map((scene) => [scene.city, scene.whisper!]),
+)
+
+/** 仅旧版 2D 城市保留本地低语；11 座 3D 奇境低语由 manifest 派生。 */
+const LEGACY_CITY_WHISPERS: Record<string, string> = {
   北京: '“地磁测绘训练那年，我在北五环外的霜风里数过整夜的灯。”',
-  阿格拉: '“破晓的白玉穹顶和长池倒影同时亮起时，地面上的清晨竟能安静成这样。”',
   广州: '“如果早知道十年再也闻不到热风，我会再喝一碗滚烫的夜茶。”',
   深圳: '“夜班归航的时候，整座海湾的霓虹都在玻璃窗下发亮。”',
   成都: '“茶馆檐下的雨停了没？哪怕只是竹叶晃动的一点声响也好。”',
   杭州: '“西湖早春的雾气很轻，连柳梢沾湿了都听不见一点机械响。”',
-  复活节岛: '“九尊巨石像在南太平洋破晓里静静立着，像帮人类数了几百个世纪的浪。”',
   西安: '“城墙根的风绕过砖缝，大概和六千公里外的地层同样古老。”',
-  罗马: '“古罗马的夕阳落进石拱时，风里全是两千年前没有散尽的余温。”',
   青岛: '“海盐落在睫毛上有点咸，比舱壁上冷凝的水珠自由太多了。”',
-  大理: '“苍山的云会贴着水面低低地走，原来天空真的可以那么宽。”',
-  哈尔滨: '“零下二十度的雪片落进掌心之前，地球还是冰凉又清澈的。”',
   三亚: '“赤道边的浪声一遍一遍推上岸，把地心深处的寂静也拍松了。”',
-  格鲁吉亚: '“高加索的雪峰亮起日照金山那一刻，连石砌古塔都像镀上了羽毛。”',
-  洛杉矶: '“格里菲斯的紫金暮光落下来时，山坡路灯底下连晚风都像踩着爵士节拍。”',
-  吉萨: '“日落掉进金字塔后面那一刻，狮身人面像前连风声都像是金色的。”',
-  雷克雅未克: '“极光像地磁场写给高空的信——我离地核这么近，还是第一次从头顶看见它。”',
   开普敦: '“好望角的风带着两片大洋的咸味，真想替你再多站一会儿。”',
-  京都: '“鸭川水声和檐下风铃混在一起，好像时间在地面上也会放慢脚步。”',
-  巴黎: '“塞纳河边的路灯和人群走过的声音，让六千公里下的舱室也热闹起来。”',
+}
+
+export const CITY_LINWEI_WHISPERS: Record<string, string> = {
+  ...WORLD_WHISPERS,
+  ...LEGACY_CITY_WHISPERS,
 }
 
 export function getCityWhisper(city: string): string {

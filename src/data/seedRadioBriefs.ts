@@ -1,3 +1,5 @@
+import { RADIO_WORLD_SCENES } from '../worlds/scenes'
+
 export interface SeedRadioBrief {
   code: string
   city: string
@@ -5,19 +7,12 @@ export interface SeedRadioBrief {
   sender: string
 }
 
-export const SEED_RADIO_BRIEFS: readonly SeedRadioBrief[] = [
-  { code: 'VRAG06', city: '阿格拉', title: '阿格拉 · 泰姬陵破晓', sender: '沙贾汗' },
-  { code: 'VRRI07', city: '复活节岛', title: '复活节岛 · 摩艾石像阵', sender: '拉帕努伊守望者' },
-  { code: 'VRRM08', city: '罗马', title: '罗马 · 斗兽场夕照', sender: '奥古斯都' },
-  { code: 'VRDL05', city: '大理', title: '大理 · 洱海晚风', sender: '阿遥' },
-  { code: 'VRHR04', city: '哈尔滨', title: '哈尔滨 · 初雪操场', sender: '宋野' },
-  { code: 'VRGE12', city: '格鲁吉亚', title: '格鲁吉亚 · 圣剑双峰', sender: '高加索牧风人' },
-  { code: 'VRLA13', city: '洛杉矶', title: '洛杉矶 · 格里菲斯天文台', sender: '爱乐夜行者' },
-  { code: 'VRGZ14', city: '吉萨', title: '吉萨 · 金字塔与狮身人面像', sender: '尼罗河行者' },
-  { code: 'VRIS15', city: '雷克雅未克', title: '雷克雅未克 · 极光冰湾', sender: '北纬六十四' },
-  { code: 'VRKY17', city: '京都', title: '京都 · 鸭川暮色风铃', sender: '木廊听风' },
-  { code: 'VRPR18', city: '巴黎', title: '巴黎 · 塞纳河黄昏路灯', sender: '左岸散步者' },
-]
+export const SEED_RADIO_BRIEFS: readonly SeedRadioBrief[] = RADIO_WORLD_SCENES.map((scene) => ({
+  code: scene.radio.code,
+  city: scene.city,
+  title: scene.radio.title,
+  sender: scene.radio.sender,
+}))
 
 // 旧 2D 城市仅用于已有书签兼容，不进入默认电台预设与每日信标。
 const LEGACY_SEED_RADIO_BRIEFS: readonly SeedRadioBrief[] = [

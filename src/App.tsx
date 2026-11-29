@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { setGlobalAudioMuted } from './audio/audioContext'
 import { Soundscape } from './audio/soundscape'
 import { voicePlayer } from './audio/voicePlayer'
 import { CloudDiveOverlay, type CloudDiveMode } from './components/CloudDiveOverlay'
@@ -24,9 +25,14 @@ import {
 const PrologueExperience = lazy(() =>
   import('./components/PrologueExperience').then((m) => ({ default: m.PrologueExperience })),
 )
-const RadioExperience = lazy(() =>
-  import('./components/RadioExperience').then((m) => ({ default: m.RadioExperience })),
-)
+const RadioExperience = lazy(async () => {
+  const [mod, seeds] = await Promise.all([
+    import('./components/RadioExperience'),
+    import('./data/seedRadioVisions'),
+  ])
+  await seeds.ensureSeedPainter()
+  return { default: mod.RadioExperience }
+})
 const PostVisionStudio = lazy(() =>
   import('./components/PostVisionStudio').then((m) => ({ default: m.PostVisionStudio })),
 )
@@ -252,6 +258,7 @@ export default function App() {
   }, [module, signalCode, sound])
 
   useEffect(() => {
+    setGlobalAudioMuted(muted)
     voicePlayer.setMuted(muted)
   }, [muted])
 

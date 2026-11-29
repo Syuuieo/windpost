@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { getSettings, subscribeSettings } from '../services/settings'
+import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from './audioContext'
 
 export type VoiceMode = 'clear' | 'headset' | 'deep'
 
@@ -81,14 +82,11 @@ class VoicePlayer {
       this.settingsUnsubscribe = subscribeSettings(() => this.syncSettings())
     }
     if (!this.ctx) {
-      const AudioCtor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!AudioCtor) return null
-      const ctx = new AudioCtor()
+      const ctx = getSharedAudioContext()
+      if (!ctx) return null
       const gain = ctx.createGain()
       gain.gain.value = this.targetGain()
-      gain.connect(ctx.destination)
+      gain.connect(getSharedAudioOutput() ?? ctx.destination)
       this.ctx = ctx
       this.gainNode = gain
     }
@@ -96,15 +94,7 @@ class VoicePlayer {
   }
 
   async unlock() {
-    const ctx = this.ensureContext()
-    if (!ctx) return
-    if (ctx.state === 'suspended') {
-      try {
-        await ctx.resume()
-      } catch {
-        /* browser may wait for a direct gesture */
-      }
-    }
+    await resumeSharedAudio()
   }
 
   setMuted(muted: boolean) {

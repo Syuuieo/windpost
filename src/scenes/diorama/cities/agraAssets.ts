@@ -15,15 +15,15 @@ export interface TajPalette {
 
 export function createTajPalette(textures: DioramaTextures): TajPalette {
   return {
-    marble: createMat('#f4ece2', {
-      roughness: 0.3,
-      metalness: 0.04,
+    marble: createMat('#dfd0bf', {
+      roughness: 0.48,
+      metalness: 0.02,
       bumpMap: textures.plasterBump,
       bumpScale: 0.015,
     }),
-    marbleTrim: createMat('#d8cbb9', {
-      roughness: 0.45,
-      metalness: 0.08,
+    marbleTrim: createMat('#bfae99', {
+      roughness: 0.55,
+      metalness: 0.05,
       bumpMap: textures.plasterBump,
       bumpScale: 0.025,
     }),

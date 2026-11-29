@@ -1,4 +1,5 @@
 import { RoamMusicEngine, type RoamMusicPreference, type RoamMusicSuiteId } from './roamMusic'
+import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from './audioContext'
 
 const TUNE_TARGET = 0.71
 
@@ -94,17 +95,14 @@ export class Soundscape {
 
   async unlock() {
     if (!this.ctx) {
-      const AudioCtor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!AudioCtor) return
-      const ctx = new AudioCtor()
+      const ctx = getSharedAudioContext()
+      if (!ctx) return
       this.ctx = ctx
       this.noise = makeNoiseBuffer(ctx)
 
       const master = ctx.createGain()
       master.gain.value = 0.0001
-      master.connect(ctx.destination)
+      master.connect(getSharedAudioOutput() ?? ctx.destination)
       this.master = master
 
       const ambient = ctx.createGain()
@@ -135,13 +133,7 @@ export class Soundscape {
       this.roamMusic.setVolumeScale(this.active && !this.muted ? this.ambienceVolume : 0, 0.3)
     }
 
-    if (this.ctx.state === 'suspended') {
-      try {
-        await this.ctx.resume()
-      } catch {
-        /* resumed later by the next gesture */
-      }
-    }
+    await resumeSharedAudio()
 
     this.unlocked = true
     const target = this.muted ? 0.0001 : 0.62 * this.masterVolume
@@ -1119,9 +1111,8 @@ export class Soundscape {
     this.pendingTimers.forEach((timer) => window.clearTimeout(timer))
     this.pendingTimers = []
     if (this.ctx) {
-      const ctx = this.ctx
+      this.master?.disconnect()
       this.ctx = null
-      void ctx.close().catch(() => undefined)
     }
     this.master = null
     this.ambient = null

@@ -1,3 +1,5 @@
+import { getSharedAudioContext, resumeSharedAudio } from './audioContext'
+
 export interface BreathStartResult {
   ok: boolean
   reason?: string
@@ -76,15 +78,6 @@ export function computeBreathEnergy(freqData: Uint8Array, sampleRate: number): n
   return clamp01(Math.pow(combined, 0.85) * 1.12)
 }
 
-function resolveAudioContextCtor(): typeof AudioContext | null {
-  if (typeof AudioContext !== 'undefined') return AudioContext
-  if (typeof window !== 'undefined') {
-    const win = window as unknown as { webkitAudioContext?: typeof AudioContext }
-    return win.webkitAudioContext ?? null
-  }
-  return null
-}
-
 function describeMicError(err: unknown): string {
   if (err && typeof err === 'object' && 'name' in err) {
     const name = String((err as { name?: unknown }).name ?? '')
@@ -125,8 +118,8 @@ export class BreathDetector {
       return { ok: false, reason: '当前浏览器环境不支持麦克风采集' }
     }
 
-    const AudioCtx = resolveAudioContextCtor()
-    if (!AudioCtx) {
+    const sharedCtx = getSharedAudioContext()
+    if (!sharedCtx) {
       return { ok: false, reason: '当前浏览器不支持 Web Audio 频谱分析' }
     }
 
@@ -154,12 +147,9 @@ export class BreathDetector {
       return { ok: false, reason: '麦克风监听已取消' }
     }
 
-    let ctx: AudioContext | null = null
+    const ctx: AudioContext | null = sharedCtx
     try {
-      ctx = new AudioCtx()
-      if (ctx.state === 'suspended') {
-        await ctx.resume().catch(() => {})
-      }
+      await resumeSharedAudio()
 
       if (token !== this.startToken) {
         mediaStream.getTracks().forEach((track) => {
@@ -169,7 +159,6 @@ export class BreathDetector {
             /* ignore */
           }
         })
-        void ctx.close().catch(() => {})
         return { ok: false, reason: '麦克风监听已取消' }
       }
 
@@ -230,9 +219,6 @@ export class BreathDetector {
           /* ignore */
         }
       })
-      if (ctx) {
-        void ctx.close().catch(() => {})
-      }
       this.stop()
       return { ok: false, reason: describeMicError(err) }
     }
@@ -279,9 +265,7 @@ export class BreathDetector {
     }
 
     if (this.audioCtx) {
-      const ctx = this.audioCtx
       this.audioCtx = null
-      void ctx.close().catch(() => {})
     }
 
     this.freqBuffer = null

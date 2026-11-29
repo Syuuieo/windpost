@@ -5,6 +5,7 @@ import {
   deleteAlbumEntry,
   inferAlbumSceneId,
   loadAlbum,
+  loadAlbumAsync,
   loadDioramaStamps,
   markDioramaStamp,
   saveAlbumEntry,
@@ -153,6 +154,24 @@ describe('albumStorage', () => {
     expect(raw).toBeTruthy()
     const stored = JSON.parse(raw!) as AlbumEntry[]
     expect(stored.map((item) => item.id)).toEqual(['fresh-2', 'cold-1'])
+  })
+
+  it('keeps entries with unavailable IndexedDB media as a visible placeholder', async () => {
+    const coldEntry: AlbumEntry = {
+      ...makeEntry('cold-missing', '媒体已失效的旧照片'),
+      image: 'idb:album:cold-missing',
+    }
+    window.localStorage.setItem('vision6371_keepsake_album_v1', JSON.stringify([coldEntry]))
+
+    const syncLoaded = loadAlbum()
+    expect(syncLoaded).toHaveLength(1)
+    expect(syncLoaded[0].id).toBe('cold-missing')
+    expect(syncLoaded[0].image).toContain('data:image/svg+xml')
+
+    const asyncLoaded = await loadAlbumAsync()
+    expect(asyncLoaded).toHaveLength(1)
+    expect(asyncLoaded[0].id).toBe('cold-missing')
+    expect(asyncLoaded[0].image).toContain('data:image/svg+xml')
   })
 
   it('notifies subscribers on save, update, delete, and clearAlbum until unsubscribed', () => {

@@ -6,9 +6,9 @@ import {
   createMiniPerson,
   enableShadows,
   makeGlowSprite,
-} from './materials'
-import { createPainterlyTextures } from './painterlyEngine'
-import type { DioramaBuilderCtx } from './types'
+} from '../materials'
+import { createPainterlyTextures } from '../painterlyEngine'
+import type { DioramaBuilderCtx } from '../types'
 
 function createSeededRand(seedInit: number) {
   let seed = seedInit
@@ -17,8 +17,6 @@ function createSeededRand(seedInit: number) {
     return (seed - 1) / 2147483646
   }
 }
-
-export { buildKyoto } from './cities/kyoto'
 
 /**
  * 9. 地心深处 · 落日六号耐压舱

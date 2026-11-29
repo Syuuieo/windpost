@@ -37,6 +37,9 @@ const STAMPS_KEY = 'vision6371_diorama_stamps_v1'
 const MAX_ENTRIES = 48
 const MAX_INLINE_BYTES = 1_400_000
 const IDB_PREFIX = 'idb:album:'
+const MISSING_MEDIA_IMAGE = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect width="640" height="480" fill="#0b152c"/><rect x="24" y="24" width="592" height="432" rx="18" fill="none" stroke="#f2c28b" stroke-opacity=".28"/><path d="M240 300l52-58 44 46 36-32 68 76H240z" fill="#f2c28b" fill-opacity=".2"/><circle cx="380" cy="188" r="26" fill="#f2c28b" fill-opacity=".24"/><text x="320" y="382" fill="#fff8ee" fill-opacity=".55" font-family="serif" font-size="20" text-anchor="middle">MEDIA OFFLINE</text></svg>',
+)}`
 const VALID_MOODS: readonly AlbumMood[] = ['dawn', 'dusk', 'night']
 const VALID_STAMP_SCENES: readonly DioramaSceneId[] = [
   'agra',
@@ -219,7 +222,11 @@ function hydrateSync(entries: AlbumEntry[]): AlbumEntry[] {
   for (const entry of entries) {
     if (entry.image.startsWith(IDB_PREFIX)) {
       const mem = memoryImages.get(entry.id)
-      if (mem) hydrated.push({ ...entry, image: mem })
+      if (mem) {
+        hydrated.push({ ...entry, image: mem })
+      } else {
+        hydrated.push({ ...entry, image: MISSING_MEDIA_IMAGE })
+      }
     } else {
       memoryImages.set(entry.id, entry.image)
       hydrated.push(entry)
@@ -304,6 +311,8 @@ export async function loadAlbumAsync(): Promise<AlbumEntry[]> {
     if (stored) {
       memoryImages.set(entry.id, stored)
       resolved.push({ ...entry, image: stored })
+    } else {
+      resolved.push({ ...entry, image: MISSING_MEDIA_IMAGE })
     }
   }
   return resolved

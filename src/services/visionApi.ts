@@ -1,4 +1,5 @@
 import {
+  ensureSeedPainter,
   getSeedSignal,
   isSeedCode,
   listSeedPreviews,
@@ -350,6 +351,7 @@ export function listRadioSignals(sort: 'new' | 'hot' = 'new'): Promise<RadioFeed
   if (existing) return existing
 
   const promise = (async (): Promise<RadioFeed> => {
+    await ensureSeedPainter()
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('OFFLINE')
       const data = await requestJson<{ items?: unknown[] }>(`${API_BASE}?sort=${sort}&limit=32`, undefined, TIMEOUT_LIST)
@@ -395,7 +397,10 @@ export async function getRadioSignal(code: string): Promise<RadioSignal | null> 
   const normalized = code.trim().toUpperCase()
   if (!normalized) return null
   const localStored = readStored().find((item) => item.code.toUpperCase() === normalized)
-  if (isSeedCode(normalized)) return getSeedSignal(normalized)
+  if (isSeedCode(normalized)) {
+    await ensureSeedPainter()
+    return getSeedSignal(normalized)
+  }
   if (localStored && (typeof navigator === 'undefined' || navigator.onLine === false)) {
     return hydrateStoredSignal(localStored)
   }

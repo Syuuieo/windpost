@@ -1,5 +1,13 @@
 import { getSettings, subscribeSettings, type VisionSettings } from '../services/settings'
 import type { AmbientKind } from '../types/vision'
+import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from './audioContext'
+import {
+  DORIAN,
+  MAJOR_PENTA,
+  MINOR_PENTA,
+  RADIO_WORLD_SCENES,
+  type WorldStation,
+} from '../worlds/scenes'
 
 interface Layer {
   gain: GainNode
@@ -24,44 +32,30 @@ function makeNoise(ctx: AudioContext, seconds = 4) {  const length = Math.floor(
   return buffer
 }
 
-interface Station {
-  root: number
-  scale: number[]
-  bpm: number
-  pad: OscillatorType
-  cutoff: number
-}
+type Station = WorldStation
 
 const MUSIC_LEVEL = 0.26
-
-const MINOR_PENTA = [0, 3, 5, 7, 10]
-const MAJOR_PENTA = [0, 2, 4, 7, 9]
-const DORIAN = [0, 2, 3, 5, 7, 9, 10]
 
 function stationOf(root: number, scale: number[], bpm: number, pad: OscillatorType, cutoff: number): Station {
   return { root, scale, bpm, pad, cutoff }
 }
 
-const STATIONS: Record<string, Station> = {
+/** 3D 奇境声景全部来自 manifest；这里仅保留旧版 2D 城市的本地电台。 */
+const LEGACY_STATIONS: Record<string, Station> = {
   北京: stationOf(146.83, MINOR_PENTA, 76, 'triangle', 1800),
-  哈尔滨: stationOf(110, MINOR_PENTA, 64, 'sine', 1400),
   三亚: stationOf(174.61, MAJOR_PENTA, 92, 'triangle', 2600),
   青岛: stationOf(196, MAJOR_PENTA, 84, 'sine', 2300),
-  大理: stationOf(130.81, MAJOR_PENTA, 70, 'triangle', 2100),
-  罗马: stationOf(164.81, DORIAN, 74, 'triangle', 1850),
-  格鲁吉亚: stationOf(146.83, MINOR_PENTA, 62, 'sine', 2600),
-  阿格拉: stationOf(138.59, MAJOR_PENTA, 66, 'sine', 2200),
   成都: stationOf(174.61, MAJOR_PENTA, 74, 'triangle', 2000),
   西安: stationOf(146.83, DORIAN, 68, 'triangle', 1600),
   杭州: stationOf(110, MINOR_PENTA, 72, 'sine', 1900),
-  复活节岛: stationOf(130.81, DORIAN, 60, 'sine', 2100),
-  洛杉矶: stationOf(146.83, DORIAN, 76, 'triangle', 2250),
-  吉萨: stationOf(164.81, DORIAN, 68, 'triangle', 1900),
-  雷克雅未克: stationOf(146.83, DORIAN, 58, 'sine', 2900),
   开普敦: stationOf(164.81, MAJOR_PENTA, 88, 'triangle', 2400),
-  京都: stationOf(138.59, MINOR_PENTA, 64, 'sine', 2000),
-  巴黎: stationOf(146.83, DORIAN, 78, 'triangle', 1950),
 }
+
+const WORLD_STATIONS: Record<string, Station> = Object.fromEntries(
+  RADIO_WORLD_SCENES.map((scene) => [scene.city, scene.station]),
+)
+
+const STATIONS: Record<string, Station> = { ...LEGACY_STATIONS, ...WORLD_STATIONS }
 
 const DEFAULT_STATION = stationOf(146.83, MINOR_PENTA, 72, 'triangle', 1900)
 
@@ -134,17 +128,14 @@ export class AmbientMixer {
       this.settingsUnsubscribe = subscribeSettings(() => this.applySettings(getSettings()))
     }
     if (!this.ctx) {
-      const AudioCtor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!AudioCtor) return
-      const ctx = new AudioCtor()
+      const ctx = getSharedAudioContext()
+      if (!ctx) return
       this.ctx = ctx
       this.noise = makeNoise(ctx)
 
       const master = ctx.createGain()
       master.gain.value = 0.0001
-      master.connect(ctx.destination)
+      master.connect(getSharedAudioOutput() ?? ctx.destination)
       this.master = master
 
       const ambience = ctx.createGain()
@@ -171,13 +162,7 @@ export class AmbientMixer {
       this.rebuildLayers()
     }
 
-    if (this.ctx.state !== 'running') {
-      try {
-        await this.ctx.resume()
-      } catch {
-        /* 下一次手势再恢复 */
-      }
-    }
+    await resumeSharedAudio()
     this.applyMaster(0.5)
     if (import.meta.env.DEV) {
       ;(window as unknown as { __mixer?: AmbientMixer }).__mixer = this
@@ -1117,9 +1102,13 @@ export class AmbientMixer {
       })
     })
     this.layers = []
-    if (ctx) {
+    if (ctx && master) {
       window.setTimeout(() => {
-        void ctx.close().catch(() => undefined)
+        try {
+          master.disconnect()
+        } catch {
+          /* already disconnected */
+        }
       }, 700)
     }
     this.ctx = null

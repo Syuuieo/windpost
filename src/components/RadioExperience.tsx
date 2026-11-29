@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from '../audio/audioContext'
 import { cityCoords } from '../data/seedRadioVisions'
 import { SEED_RADIO_BRIEFS } from '../data/seedRadioBriefs'
 import { citySignature } from '../data/citySignature'
@@ -110,7 +111,6 @@ export function RadioExperience({
   const openTimer = useRef<number | null>(null)
   const toastTimer = useRef<number | null>(null)
   const pulseTimer = useRef<number | null>(null)
-  const pulseAudioRef = useRef<AudioContext | null>(null)
   const focusHandled = useRef<string | null>(null)
   const stepSeqRef = useRef(0)
 
@@ -132,9 +132,6 @@ export function RadioExperience({
       clearOpenTimer()
       if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
       if (pulseTimer.current !== null) window.clearTimeout(pulseTimer.current)
-      const ctx = pulseAudioRef.current
-      pulseAudioRef.current = null
-      if (ctx) void ctx.close()
     }
   }, [clearOpenTimer])
 
@@ -143,18 +140,11 @@ export function RadioExperience({
     const { masterVolume, sfxVolume } = getSettings()
     const level = Math.min(1, Math.max(0, masterVolume * sfxVolume))
     if (level <= 0.001) return
-    const AudioCtor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtor) return
+    const ctx = getSharedAudioContext()
+    if (!ctx) return
+    void resumeSharedAudio()
+    const output = getSharedAudioOutput() ?? ctx.destination
     try {
-      if (!pulseAudioRef.current) {
-        pulseAudioRef.current = new AudioCtor()
-      }
-      const ctx = pulseAudioRef.current
-      if (ctx.state === 'suspended') {
-        void ctx.resume()
-      }
       const now = ctx.currentTime + 0.015
 
       // Warm deep-mantle sub resonance thrum
@@ -167,7 +157,7 @@ export function RadioExperience({
       subGain.gain.exponentialRampToValueAtTime(0.11 * level, now + 0.09)
       subGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.55)
       subOsc.connect(subGain)
-      subGain.connect(ctx.destination)
+      subGain.connect(output)
       subOsc.start(now)
       subOsc.stop(now + 1.6)
 
@@ -187,7 +177,7 @@ export function RadioExperience({
         gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.35)
         osc.connect(filter)
         filter.connect(gain)
-        gain.connect(ctx.destination)
+        gain.connect(output)
         osc.start(at)
         osc.stop(at + 1.42)
       })
@@ -536,7 +526,7 @@ export function RadioExperience({
               </div>
             )}
 
-            <div className="pointer-events-auto no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="pointer-events-auto no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible">
               {CURATED_DIORAMA_SCENES.map((scene) => {
                 const isCore = scene.id === 'core'
                 const active = isCore ? previewCore && cutaway : selectedCity === scene.city
@@ -643,12 +633,12 @@ export function RadioExperience({
         <aside className="cinema-surface flex min-h-[42dvh] flex-col overflow-hidden rounded-[28px] lg:h-full lg:min-h-0">
           <div className="border-b border-white/10 px-4 py-3">
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="font-serif text-[15.5px] font-normal tracking-[0.08em] text-[#fff8ee]">
-                  奇境与电台驿站
+              <div className="min-w-0">
+                <h2 className="whitespace-nowrap font-serif text-[15px] font-normal tracking-[0.04em] text-[#fff8ee]">
+                  奇境电台驿站
                 </h2>
                 <p className="mt-0.5 font-serif text-[11px] text-white/55">
-                  {loading ? '正在刷新城市视野…' : `共 ${filteredItems.length} 份来自地表的目光`}
+                  {loading ? '正在刷新城市视野…' : `${filteredItems.length} 份地表目光`}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
