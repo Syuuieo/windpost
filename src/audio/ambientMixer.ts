@@ -1,5 +1,6 @@
 import { getSettings, subscribeSettings, type VisionSettings } from '../services/settings'
 import type { AmbientKind } from '../types/vision'
+import { createNoiseBuffer } from './audioBus'
 import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from './audioContext'
 import {
   DORIAN,
@@ -16,20 +17,6 @@ interface Layer {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
-}
-
-function makeNoise(ctx: AudioContext, seconds = 4) {  const length = Math.floor(ctx.sampleRate * seconds)
-  const buffer = ctx.createBuffer(2, length, ctx.sampleRate)
-  for (let channel = 0; channel < 2; channel += 1) {
-    const data = buffer.getChannelData(channel)
-    let last = 0
-    for (let i = 0; i < length; i += 1) {
-      const white = Math.random() * 2 - 1
-      last = (last + 0.02 * white) / 1.02
-      data[i] = last * 3.2
-    }
-  }
-  return buffer
 }
 
 type Station = WorldStation
@@ -99,6 +86,9 @@ export class AmbientMixer {
 
   private disposed = false
   private settingsUnsubscribe: (() => void) | null = null
+  private ensurePromise: Promise<void> | null = null
+  private voiceSeq = 0
+  private stationSeq = 0
 
   revive() {
     this.disposed = false
@@ -119,54 +109,77 @@ export class AmbientMixer {
     if (this.ambienceBus && this.ctx) {
       this.ambienceBus.gain.setTargetAtTime(this.active ? this.volume * 0.62 * this.ambienceVolume : 0.0001, this.now(), 0.35)
     }
+    if (this.musicBus && this.ctx) {
+      const target = this.active && this.musicStation ? MUSIC_LEVEL * this.ambienceVolume : 0.0001
+      this.musicBus.gain.setTargetAtTime(target, this.now(), 0.45)
+    }
   }
 
   async ensure() {
     if (this.disposed) return
-    if (!this.settingsUnsubscribe) {
-      this.applySettings(getSettings())
-      this.settingsUnsubscribe = subscribeSettings(() => this.applySettings(getSettings()))
-    }
-    if (!this.ctx) {
-      const ctx = getSharedAudioContext()
-      if (!ctx) return
-      this.ctx = ctx
-      this.noise = makeNoise(ctx)
+    if (this.ensurePromise) return this.ensurePromise
+    const run = (async () => {
+      if (this.ctx && this.ctx.state === 'closed') {
+        this.ctx = null
+        this.master = null
+        this.ambienceBus = null
+        this.voiceBus = null
+        this.sfxBus = null
+        this.musicBus = null
+        this.layers = []
+      }
+      if (!this.settingsUnsubscribe) {
+        this.applySettings(getSettings())
+        this.settingsUnsubscribe = subscribeSettings(() => this.applySettings(getSettings()))
+      }
+      if (!this.ctx) {
+        const ctx = getSharedAudioContext()
+        if (!ctx || this.disposed) return
+        this.ctx = ctx
+        this.noise = createNoiseBuffer(ctx, 'brown', 4)
 
-      const master = ctx.createGain()
-      master.gain.value = 0.0001
-      master.connect(getSharedAudioOutput() ?? ctx.destination)
-      this.master = master
+        const master = ctx.createGain()
+        master.gain.value = 0.0001
+        master.connect(getSharedAudioOutput() ?? ctx.destination)
+        this.master = master
 
-      const ambience = ctx.createGain()
-      ambience.gain.value = 0.0001
-      ambience.connect(master)
-      this.ambienceBus = ambience
+        const ambience = ctx.createGain()
+        ambience.gain.value = 0.0001
+        ambience.connect(master)
+        this.ambienceBus = ambience
 
-      const voice = ctx.createGain()
-      voice.gain.value = 0.9 * this.voiceVolume
-      voice.connect(master)
-      this.voiceBus = voice
+        const voice = ctx.createGain()
+        voice.gain.value = 0.9 * this.voiceVolume
+        voice.connect(master)
+        this.voiceBus = voice
 
-      const sfx = ctx.createGain()
-      sfx.gain.value = 0.9 * this.sfxVolume
-      sfx.connect(master)
-      this.sfxBus = sfx
+        const sfx = ctx.createGain()
+        sfx.gain.value = 0.9 * this.sfxVolume
+        sfx.connect(master)
+        this.sfxBus = sfx
 
-      const music = ctx.createGain()
-      music.gain.value = 0.0001
-      music.connect(master)
-      this.musicBus = music
-      if (this.musicStation) this.musicBus.gain.setTargetAtTime(MUSIC_LEVEL * this.ambienceVolume, ctx.currentTime, 0.6)
+        const music = ctx.createGain()
+        music.gain.value = 0.0001
+        music.connect(master)
+        this.musicBus = music
+        if (this.musicStation && this.active) {
+          this.musicBus.gain.setTargetAtTime(MUSIC_LEVEL * this.ambienceVolume, ctx.currentTime, 0.6)
+        }
 
-      this.rebuildLayers()
-    }
+        this.rebuildLayers()
+      }
 
-    await resumeSharedAudio()
-    this.applyMaster(0.5)
-    if (import.meta.env.DEV) {
-      ;(window as unknown as { __mixer?: AmbientMixer }).__mixer = this
-    }
+      await resumeSharedAudio()
+      if (this.disposed) return
+      this.applyMaster(0.5)
+      if (import.meta.env.DEV) {
+        ;(window as unknown as { __mixer?: AmbientMixer }).__mixer = this
+      }
+    })().finally(() => {
+      if (this.ensurePromise === run) this.ensurePromise = null
+    })
+    this.ensurePromise = run
+    return run
   }
 
   setKind(kind: AmbientKind) {
@@ -234,6 +247,20 @@ export class AmbientMixer {
     if (!active) {
       this.stopVoice()
       this.clearAccent()
+      if (this.musicTimer !== null) {
+        window.clearInterval(this.musicTimer)
+        this.musicTimer = null
+      }
+    } else {
+      if (this.kind === 'rain' && this.accentTimer === null) {
+        this.scheduleDroplets()
+      } else if ((this.kind === 'cicada' || this.kind === 'night') && this.accentTimer === null) {
+        this.scheduleCrickets(this.kind)
+      }
+      if (this.musicStation && this.ctx && this.musicBus && this.musicTimer === null && !this.disposed) {
+        this.musicNext = this.ctx.currentTime + 0.12
+        this.musicTimer = window.setInterval(() => this.pumpMusic(), 220)
+      }
     }
   }
 
@@ -358,7 +385,7 @@ export class AmbientMixer {
         spray.connect(highpass)
         highpass.connect(ceiling)
         ceiling.connect(gain)
-        const swell = this.lfo(gain.gain, 0.052, 0.1, 'triangle')
+        const swell = this.lfo(gain.gain, 0.052, 0.07, 'triangle')
         this.track(gain, [spray, ...(swell ? [swell] : [])])
       }
     }
@@ -389,8 +416,8 @@ export class AmbientMixer {
     if (!gain) return
     source.connect(band)
     band.connect(gain)
-    const tremolo = this.lfo(gain.gain, 23, 0.06, 'triangle')
-    const swell = this.lfo(gain.gain, 0.09, 0.03)
+    const tremolo = this.lfo(gain.gain, 23, 0.045, 'triangle')
+    const swell = this.lfo(gain.gain, 0.09, 0.025)
     this.track(gain, [source, ...(tremolo ? [tremolo] : []), ...(swell ? [swell] : [])])
     this.scheduleCrickets('cicada')
   }
@@ -804,6 +831,15 @@ export class AmbientMixer {
     osc.connect(gain)
     gain.connect(pan)
     pan.connect(bus)
+    osc.onended = () => {
+      try {
+        osc.disconnect()
+        gain.disconnect()
+        pan.disconnect()
+      } catch {
+        /* already disconnected */
+      }
+    }
     osc.start(at)
     osc.stop(at + 0.12)
   }
@@ -896,16 +932,18 @@ export class AmbientMixer {
 
   async playVoice(dataUrl: string) {
     if (this.disposed) return false
+    const seq = ++this.voiceSeq
     await this.ensure()
     const ctx = this.ctx
     const bus = this.voiceBus
-    if (!ctx || !bus || this.disposed) return false
+    if (!ctx || !bus || this.disposed || seq !== this.voiceSeq) return false
 
     try {
       let buffer = this.voiceCache.get(dataUrl)
       if (!buffer) {
         const response = await fetch(dataUrl)
         const raw = await response.arrayBuffer()
+        if (this.disposed || seq !== this.voiceSeq) return false
         buffer = await ctx.decodeAudioData(raw)
         this.voiceCache.set(dataUrl, buffer)
         if (this.voiceCache.size > 2) {
@@ -913,6 +951,7 @@ export class AmbientMixer {
           if (oldest) this.voiceCache.delete(oldest)
         }
       }
+      if (this.disposed || seq !== this.voiceSeq) return false
       this.stopVoice()
       const source = ctx.createBufferSource()
       source.buffer = buffer
@@ -957,21 +996,24 @@ export class AmbientMixer {
   }
 
   startStation(city: string) {
+    const seq = ++this.stationSeq
     this.musicStation = stationFor(city)
     this.musicCity = city.trim() || null
     this.musicStep = 0
     void this.ensure().then(() => {
-      if (!this.ctx || !this.musicBus || !this.musicStation) return
+      if (this.disposed || seq !== this.stationSeq || !this.ctx || !this.musicBus || !this.musicStation) return
       this.musicNext = this.ctx.currentTime + 0.12
-      this.musicBus.gain.setTargetAtTime(MUSIC_LEVEL * this.ambienceVolume, this.ctx.currentTime, 0.9)
-      this.tuneIn()
-      if (this.musicTimer === null) {
+      const target = this.active ? MUSIC_LEVEL * this.ambienceVolume : 0.0001
+      this.musicBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.9)
+      if (this.active) this.tuneIn()
+      if (this.active && this.musicTimer === null) {
         this.musicTimer = window.setInterval(() => this.pumpMusic(), 220)
       }
     })
   }
 
   stopStation() {
+    this.stationSeq += 1
     this.musicStation = null
     this.musicCity = null
     if (this.musicTimer !== null) {
@@ -1081,6 +1123,9 @@ export class AmbientMixer {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    this.ensurePromise = null
+    this.voiceSeq += 1
+    this.stationSeq += 1
     this.settingsUnsubscribe?.()
     this.settingsUnsubscribe = null
     this.clearAccent()

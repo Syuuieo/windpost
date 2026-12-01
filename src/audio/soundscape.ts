@@ -1,29 +1,11 @@
 import { RoamMusicEngine, type RoamMusicPreference, type RoamMusicSuiteId } from './roamMusic'
+import { createNoiseBuffer, triggerHeartbeatThump } from './audioBus'
 import { getSharedAudioContext, getSharedAudioOutput, resumeSharedAudio } from './audioContext'
 
 const TUNE_TARGET = 0.71
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
-}
-
-function makeNoiseBuffer(ctx: AudioContext, seconds = 4, brown = true) {
-  const length = Math.floor(ctx.sampleRate * seconds)
-  const buffer = ctx.createBuffer(2, length, ctx.sampleRate)
-  for (let channel = 0; channel < 2; channel += 1) {
-    const data = buffer.getChannelData(channel)
-    let last = 0
-    for (let i = 0; i < length; i += 1) {
-      const white = Math.random() * 2 - 1
-      if (brown) {
-        last = (last + 0.02 * white) / 1.02
-        data[i] = last * 3.4
-      } else {
-        data[i] = white
-      }
-    }
-  }
-  return buffer
 }
 
 function makeImpulse(ctx: AudioContext) {
@@ -46,7 +28,6 @@ export class Soundscape {
   private ambient: GainNode | null = null
   private sfx: GainNode | null = null
   private reverbSend: GainNode | null = null
-  private skimSource: AudioBufferSourceNode | null = null
   private skimGain: GainNode | null = null
   private skimFilter: BiquadFilterNode | null = null
   private skimAmount = 0
@@ -75,6 +56,8 @@ export class Soundscape {
   private bgmStep = 0
   private roamMusic = new RoamMusicEngine()
   private pendingTimers: number[] = []
+  private persistentSources: AudioScheduledSourceNode[] = []
+  private persistentNodes: AudioNode[] = []
   private tuning = 0.5
 
   get isUnlocked() {
@@ -94,26 +77,32 @@ export class Soundscape {
   }
 
   async unlock() {
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.dispose()
+    }
     if (!this.ctx) {
       const ctx = getSharedAudioContext()
       if (!ctx) return
       this.ctx = ctx
-      this.noise = makeNoiseBuffer(ctx)
+      this.noise = createNoiseBuffer(ctx, 'brown', 4)
 
       const master = ctx.createGain()
       master.gain.value = 0.0001
       master.connect(getSharedAudioOutput() ?? ctx.destination)
       this.master = master
+      this.persistentNodes.push(master)
 
       const ambient = ctx.createGain()
       ambient.gain.value = this.active ? 0.95 * this.ambienceVolume : 0.0001
       ambient.connect(master)
       this.ambient = ambient
+      this.persistentNodes.push(ambient)
 
       const sfx = ctx.createGain()
       sfx.gain.value = 0.9 * this.sfxVolume
       sfx.connect(master)
       this.sfx = sfx
+      this.persistentNodes.push(sfx)
 
       const reverb = ctx.createConvolver()
       reverb.buffer = makeImpulse(ctx)
@@ -122,6 +111,7 @@ export class Soundscape {
       reverbSend.connect(reverb)
       reverb.connect(master)
       this.reverbSend = reverbSend
+      this.persistentNodes.push(reverb, reverbSend)
 
       this.buildSkim(ctx, ambient)
       this.buildWind(ctx, ambient)
@@ -129,7 +119,7 @@ export class Soundscape {
       this.buildPulse(ctx, ambient)
       this.buildRain(ctx, ambient)
       this.buildOrgan(ctx, ambient)
-      this.roamMusic.attach(ctx, ambient, reverbSend, this.noise)
+      this.roamMusic.attach(ctx, master, reverbSend, this.noise)
       this.roamMusic.setVolumeScale(this.active && !this.muted ? this.ambienceVolume : 0, 0.3)
     }
 
@@ -174,6 +164,7 @@ export class Soundscape {
     sourceR.connect(filterR).connect(panR).connect(windGain)
     sourceL.start(0)
     sourceR.start(0.7)
+    this.persistentSources.push(sourceL, sourceR)
 
     const lfo = ctx.createOscillator()
     lfo.frequency.value = 0.065
@@ -183,6 +174,7 @@ export class Soundscape {
     lfoGain.connect(filterL.frequency)
     lfoGain.connect(filterR.frequency)
     lfo.start()
+    this.persistentSources.push(lfo)
 
     const staticSource = ctx.createBufferSource()
     staticSource.buffer = this.noise
@@ -197,6 +189,7 @@ export class Soundscape {
     staticGain.gain.value = 0.0001
     staticSource.connect(staticFilter).connect(staticCeiling).connect(staticGain).connect(ambient)
     staticSource.start(1.1)
+    this.persistentSources.push(staticSource)
     this.staticGain = staticGain
   }
 
@@ -217,6 +210,7 @@ export class Soundscape {
     osc.connect(mod).connect(gain).connect(ambient)
     osc.start()
     tremolo.start()
+    this.persistentSources.push(osc, tremolo)
     this.pulseGain = gain
   }
 
@@ -245,6 +239,7 @@ export class Soundscape {
     lfo.connect(lfoGain)
     lfoGain.connect(mod.gain)
     lfo.start()
+    this.persistentSources.push(source, lfo)
     this.rainGain = gain
   }
 
@@ -504,6 +499,7 @@ export class Soundscape {
     gain.gain.value = 0.0001
     source.connect(lowpass).connect(gain).connect(ambient)
     source.start(2.2)
+    this.persistentSources.push(source)
     this.rumbleGain = gain
   }
 
@@ -533,6 +529,7 @@ export class Soundscape {
       trim.gain.value = weight
       osc.connect(trim).connect(organFilter)
       osc.start()
+      this.persistentSources.push(osc)
     }
 
     this.organFilter = organFilter
@@ -816,23 +813,7 @@ export class Soundscape {
 
   private thump(when: number, freq: number, level: number) {
     if (!this.ctx || !this.ambient || !this.reverbSend || this.muted) return
-    const ctx = this.ctx
-    const osc = ctx.createOscillator()
-    osc.type = 'sine'
-    osc.frequency.setValueAtTime(freq, when)
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.55, when + 0.26)
-    const gain = ctx.createGain()
-    gain.gain.setValueAtTime(0.0001, when)
-    gain.gain.exponentialRampToValueAtTime(level, when + 0.02)
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.34)
-    const lowpass = ctx.createBiquadFilter()
-    lowpass.type = 'lowpass'
-    lowpass.frequency.value = 240
-    osc.connect(gain).connect(lowpass)
-    lowpass.connect(this.ambient)
-    lowpass.connect(this.reverbSend)
-    osc.start(when)
-    osc.stop(when + 0.4)
+    triggerHeartbeatThump(this.ctx, this.ambient, when, freq, level, this.reverbSend)
   }
 
   startHeartbeat() {
@@ -1075,7 +1056,7 @@ export class Soundscape {
     gain.gain.value = 0.0001
     source.connect(filter).connect(highpass).connect(gain).connect(bus)
     source.start()
-    this.skimSource = source
+    this.persistentSources.push(source)
     this.skimGain = gain
     this.skimFilter = filter
     this.applySkim(0.3)
@@ -1097,12 +1078,28 @@ export class Soundscape {
   }
 
   dispose() {
-    try {
-      this.skimSource?.stop()
-    } catch {
-      /* already stopped */
+    this.active = false
+    for (const src of this.persistentSources) {
+      try {
+        src.stop()
+      } catch {
+        /* already stopped */
+      }
+      try {
+        src.disconnect()
+      } catch {
+        /* already disconnected */
+      }
     }
-    this.skimSource = null
+    this.persistentSources = []
+    for (const node of this.persistentNodes) {
+      try {
+        node.disconnect()
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.persistentNodes = []
     this.skimGain = null
     this.skimFilter = null
     this.stopHeartbeat()
@@ -1110,15 +1107,15 @@ export class Soundscape {
     this.roamMusic.dispose()
     this.pendingTimers.forEach((timer) => window.clearTimeout(timer))
     this.pendingTimers = []
-    if (this.ctx) {
-      this.master?.disconnect()
-      this.ctx = null
-    }
+    this.ctx = null
+    this.noise = null
     this.master = null
     this.ambient = null
     this.sfx = null
     this.reverbSend = null
     this.windGain = null
+    this.windFilterL = null
+    this.windFilterR = null
     this.staticGain = null
     this.pulseGain = null
     this.rumbleGain = null

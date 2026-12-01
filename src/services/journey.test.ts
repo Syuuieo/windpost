@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { WORLD_DISCOVERIES, sunArc } from '../data/prologueWorldMeta'
 import {
   SEED_RADIO_BRIEFS,
@@ -162,5 +162,41 @@ describe('prologueWorldMeta', () => {
     expect(sunArc(12.25).daylight).toBe(true)
     expect(sunArc(12.25).altitude).toBeGreaterThan(0.9)
     expect(sunArc(23).daylight).toBe(false)
+  })
+})
+
+describe('cross-tab storage sync', () => {
+  it('reloads journey state when storage event fires', async () => {
+    const listeners: Record<string, ((e: unknown) => void)[]> = {}
+    const store = new Map<string, string>()
+    const prevWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => store.set(k, v),
+          removeItem: (k: string) => store.delete(k),
+        },
+        addEventListener: (type: string, fn: (e: unknown) => void) => {
+          ;(listeners[type] ??= []).push(fn)
+        },
+      },
+      configurable: true,
+    })
+    vi.resetModules()
+    const mod = await import('./journey')
+    let notified = 0
+    const unsub = mod.subscribeJourney(() => {
+      notified += 1
+    })
+    store.set('vision6371:journey:v1', JSON.stringify({ ...EMPTY_JOURNEY, actsSeen: [1, 2], heartbeats: 5 }))
+    for (const fn of listeners.storage ?? []) {
+      fn({ key: 'vision6371:journey:v1' })
+    }
+    expect(mod.getJourney().actsSeen).toEqual([1, 2])
+    expect(mod.getJourney().heartbeats).toBe(5)
+    expect(notified).toBe(1)
+    unsub()
+    Object.defineProperty(globalThis, 'window', { value: prevWindow, configurable: true })
   })
 })

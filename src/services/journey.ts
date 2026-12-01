@@ -68,6 +68,14 @@ function load(): JourneyState {
 let current: JourneyState = load()
 const listeners = new Set<() => void>()
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return
+    current = load()
+    listeners.forEach((listener) => listener())
+  })
+}
+
 function commit(next: JourneyState) {
   current = next
   if (typeof window !== 'undefined') {

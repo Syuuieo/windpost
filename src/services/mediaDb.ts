@@ -27,6 +27,9 @@ function openDb(): Promise<IDBDatabase | null> {
           db.close()
           dbPromise = null
         }
+        db.onclose = () => {
+          dbPromise = null
+        }
         resolve(db)
       }
       request.onerror = () => {
@@ -34,6 +37,7 @@ function openDb(): Promise<IDBDatabase | null> {
         resolve(null)
       }
       request.onblocked = () => {
+        dbPromise = null
         resolve(null)
       }
     } catch {

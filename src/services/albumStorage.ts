@@ -55,6 +55,7 @@ const VALID_STAMP_SCENES: readonly DioramaSceneId[] = [
   'paris',
   'dali',
 ]
+const VALID_ALBUM_SCENES = new Set<string>([...VALID_STAMP_SCENES, 'meadow', 'postcard'])
 
 const memoryImages = new Map<string, string>()
 const albumListeners = new Set<() => void>()
@@ -182,6 +183,7 @@ function isValidEntry(value: unknown): value is AlbumEntry {
   return (
     typeof item.id === 'string' &&
     typeof item.sceneId === 'string' &&
+    VALID_ALBUM_SCENES.has(item.sceneId) &&
     typeof item.sceneTitle === 'string' &&
     typeof item.city === 'string' &&
     typeof item.mood === 'string' &&
@@ -235,8 +237,15 @@ function hydrateSync(entries: AlbumEntry[]): AlbumEntry[] {
   return hydrated
 }
 
+function evictEntryMedia(entry: AlbumEntry) {
+  memoryImages.delete(entry.id)
+  void deleteMedia(`album:${entry.id}`)
+}
+
 function persistEntries(entries: AlbumEntry[]): AlbumEntry[] {
   const trimmed = entries.slice(0, MAX_ENTRIES)
+  const dropped = entries.slice(MAX_ENTRIES)
+  dropped.forEach(evictEntryMedia)
   trimmed.forEach(cacheImage)
 
   if (typeof window === 'undefined') {
@@ -253,7 +262,7 @@ function persistEntries(entries: AlbumEntry[]): AlbumEntry[] {
     }
   }
 
-  while (storageCopy.length >= 0) {
+  while (storageCopy.length > 0) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(storageCopy))
       const result = hydrateSync(trimmed)
@@ -271,15 +280,11 @@ function persistEntries(entries: AlbumEntry[]): AlbumEntry[] {
       }
       if (offloaded) continue
       if (storageCopy.length <= 1) {
-        try {
-          window.localStorage.setItem(STORAGE_KEY, '[]')
-        } catch {
-          /* ignore */
-        }
-        const result = hydrateSync(trimmed)
-        notifyAlbumChange()
-        return result
+        // 配额极端受限时保留现有持久化数据，绝不清空整本相册为 '[]'
+        break
       }
+      const evicted = storageCopy[storageCopy.length - 1]
+      if (evicted) evictEntryMedia(evicted)
       storageCopy = storageCopy.slice(0, -1)
     }
   }

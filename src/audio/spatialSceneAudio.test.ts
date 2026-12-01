@@ -24,7 +24,31 @@ describe('spatialPan', () => {
 })
 
 describe('SPATIAL_SOURCES', () => {
-  it('covers the three representative worlds', () => {
+  it('covers all 12 curated worlds with valid finite configs', () => {
+    const ids = [
+      'agra',
+      'rapanui',
+      'griffith',
+      'giza',
+      'harbin',
+      'georgia',
+      'iceland',
+      'kyoto',
+      'core',
+      'rome',
+      'paris',
+      'dali',
+    ] as const
+    for (const id of ids) {
+      const sources = SPATIAL_SOURCES[id]
+      expect(sources?.length).toBeGreaterThan(0)
+      for (const s of sources ?? []) {
+        expect(Number.isFinite(s.x)).toBe(true)
+        expect(Number.isFinite(s.z)).toBe(true)
+        expect(s.radius).toBeGreaterThan(0)
+        expect(s.gain).toBeGreaterThan(0)
+      }
+    }
     expect(SPATIAL_SOURCES.griffith?.some((source) => source.kind === 'jazz')).toBe(true)
     expect(SPATIAL_SOURCES.giza?.some((source) => source.kind === 'water')).toBe(true)
     expect(SPATIAL_SOURCES.giza?.some((source) => source.kind === 'embers')).toBe(true)

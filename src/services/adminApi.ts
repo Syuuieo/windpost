@@ -96,6 +96,10 @@ export function clearAdminSessionToken(): void {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 async function adminRequest<T>(
   path: string,
   token: string,
@@ -117,7 +121,8 @@ async function adminRequest<T>(
     if (!contentType.includes('application/json')) {
       throw new AdminApiError('offline', '云端后台接口未就绪，可能正处于本地预览环境')
     }
-    const payload = (await response.json()) as Record<string, unknown>
+    const rawPayload: unknown = await response.json()
+    const payload = isRecord(rawPayload) ? rawPayload : {}
     if (!response.ok) {
       if (response.status === 401) {
         throw new AdminApiError('unauthorized', '管理员密钥不正确，请核对 ADMIN_TOKEN')

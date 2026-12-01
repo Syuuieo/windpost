@@ -392,7 +392,7 @@ export function DioramaExperience({
       {
         bloomEnabled: !flashSafeRef.current,
         quality,
-        onPlayerPose: (x, z, yaw) => spatialAudioRef.current?.updatePose(x, z, yaw),
+        onPlayerPose: (x, z, yaw, y) => spatialAudioRef.current?.updatePose(x, z, yaw, y),
         onEchoToken: (event) => {
           setEchoBubble({ id: event.id, message: event.message, createdAt: event.createdAt })
         },

@@ -77,6 +77,14 @@ function persist(settings: VisionSettings): void {
 let current: VisionSettings = loadSettings()
 const listeners = new Set<() => void>()
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return
+    current = loadSettings()
+    listeners.forEach((listener) => listener())
+  })
+}
+
 export function getSettings(): VisionSettings {
   return current
 }

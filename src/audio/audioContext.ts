@@ -13,8 +13,12 @@ function resolveAudioContextConstructor(): AudioContextConstructor | null {
   )
 }
 
-/** 全局唯一 AudioContext：所有氛围声、语音、音效与脉冲共用，避免多份重复初始化。 */
+/** 全局唯一 AudioContext：若已 closed 则自动销毁重建，避免永久静音或抛 InvalidStateError。 */
 export function getSharedAudioContext(): AudioContext | null {
+  if (sharedContext && sharedContext.state === 'closed') {
+    sharedContext = null
+    sharedOutput = null
+  }
   if (sharedContext) return sharedContext
   const Ctor = resolveAudioContextConstructor()
   if (!Ctor) return null
@@ -46,10 +50,16 @@ export async function resumeSharedAudio(): Promise<AudioContext | null> {
 
 export function setGlobalAudioMuted(muted: boolean): void {
   globallyMuted = muted
-  if (!sharedContext || !sharedOutput) return
+  if (!sharedContext || !sharedOutput || sharedContext.state === 'closed') return
   sharedOutput.gain.setTargetAtTime(muted ? 0 : 1, sharedContext.currentTime, 0.02)
 }
 
 export function isGlobalAudioMuted(): boolean {
   return globallyMuted
+}
+
+export function resetSharedAudioForTest(): void {
+  sharedContext = null
+  sharedOutput = null
+  globallyMuted = false
 }

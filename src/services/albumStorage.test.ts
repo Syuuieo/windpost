@@ -196,4 +196,23 @@ describe('albumStorage', () => {
     saveAlbumEntry(makeEntry('sub-2'))
     expect(calls).toBe(4)
   })
+
+  it('does not wipe existing album to [] when localStorage quota fails', () => {
+    const existing = [makeEntry('existing-1', '保留已有纪念')]
+    const serialized = JSON.stringify(existing)
+    const origSetItem = window.localStorage.setItem.bind(window.localStorage)
+    window.localStorage.setItem('vision6371_keepsake_album_v1', serialized)
+
+    window.localStorage.setItem = () => {
+      throw new DOMException('QuotaExceededError')
+    }
+    try {
+      const result = saveAlbumEntry(makeEntry('new-fail', '超配额新照片'))
+      expect(result.length).toBe(2)
+    } finally {
+      window.localStorage.setItem = origSetItem
+    }
+
+    expect(window.localStorage.getItem('vision6371_keepsake_album_v1')).toBe(serialized)
+  })
 })

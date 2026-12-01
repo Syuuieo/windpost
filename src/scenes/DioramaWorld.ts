@@ -68,7 +68,7 @@ export interface DioramaWorldOptions {
   onRideChange?: (riding: boolean) => void
   bloomEnabled?: boolean
   quality?: QualityTier
-  onPlayerPose?: (x: number, z: number, yaw: number) => void
+  onPlayerPose?: (x: number, z: number, yaw: number, y?: number) => void
   onEchoToken?: (event: EchoTokenEvent) => void
 }
 
@@ -212,7 +212,7 @@ export class DioramaWorld {
   private onContextLost?: (lost: boolean) => void
   private onModeChange?: (mode: DioramaCameraMode) => void
   private onRideChange?: (riding: boolean) => void
-  private onPlayerPose?: (x: number, z: number, yaw: number) => void
+  private onPlayerPose?: (x: number, z: number, yaw: number, y?: number) => void
   private onEchoToken?: (event: EchoTokenEvent) => void
   private echoGroup: THREE.Group | null = null
   private echoRuntimes: {
@@ -1991,7 +1991,7 @@ export class DioramaWorld {
       this.walkFov = walkState.walkFov
     }
 
-    this.onPlayerPose?.(this.walkPos.x, this.walkPos.z, this.walkYaw)
+    this.onPlayerPose?.(this.walkPos.x, this.walkPos.z, this.walkYaw, this.walkPos.y)
 
     if (this.echoRuntimes.length > 0) {
       const now = performance.now()

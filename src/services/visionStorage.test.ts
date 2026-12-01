@@ -150,4 +150,29 @@ describe('deleteMyVision', () => {
     expect(reloaded!.hearts).toBe(initial!.hearts + 2)
     expect(reloaded!.echoes.some((e) => e.message === '离线测试回声')).toBe(true)
   })
+
+  it('sanitizes unsafe image and audio URLs when decoding local or cloud signals', async () => {
+    const localStorage = createMemoryStorage()
+    Object.defineProperty(globalThis, 'window', {
+      value: { localStorage },
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: localStorage,
+      configurable: true,
+    })
+    const unsafe: StoredVision = {
+      ...entryOf('BAD123', 100, 1),
+      packet: {
+        ...entryOf('BAD123', 100, 1).packet,
+        image: 'javascript:alert(1)',
+        voice: 'data:text/html,<script>alert(1)</script>',
+      },
+    }
+    localStorage.setItem('vision6371:packets:v1', JSON.stringify([unsafe]))
+    const loaded = await getRadioSignal('BAD123')
+    expect(loaded).not.toBeNull()
+    expect(loaded!.packet.image.startsWith('data:image/svg+xml')).toBe(true)
+    expect(loaded!.packet.voice).toBeNull()
+  })
 })

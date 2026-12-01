@@ -19,10 +19,14 @@ function voiceUrl(id: string): string {
   return `${prefix}voice/${encodeURIComponent(id)}.mp3`
 }
 
+const MAX_RAW_CACHE = 24
+const MAX_BUFFER_CACHE = 16
+
 class VoicePlayer {
   private ctx: AudioContext | null = null
   private gainNode: GainNode | null = null
   private activeSource: AudioBufferSourceNode | null = null
+  private activeFilters: AudioNode[] = []
   private rawCache = new Map<string, Promise<ArrayBuffer | null>>()
   private bufferCache = new Map<string, AudioBuffer>()
   private listeners = new Set<() => void>()
@@ -81,6 +85,10 @@ class VoicePlayer {
       this.syncSettings()
       this.settingsUnsubscribe = subscribeSettings(() => this.syncSettings())
     }
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.ctx = null
+      this.gainNode = null
+    }
     if (!this.ctx) {
       const ctx = getSharedAudioContext()
       if (!ctx) return null
@@ -105,32 +113,65 @@ class VoicePlayer {
   preload(id: string): Promise<ArrayBuffer | null> {
     if (typeof window === 'undefined' || !id) return Promise.resolve(null)
     const cached = this.rawCache.get(id)
-    if (cached) return cached
+    if (cached) {
+      this.rawCache.delete(id)
+      this.rawCache.set(id, cached)
+      return cached
+    }
 
     const task = fetch(voiceUrl(id))
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((res) => {
+        if (!res.ok) return null
+        const ct = res.headers.get('content-type')?.toLowerCase() ?? ''
+        if (ct.includes('text/html') || ct.includes('application/json')) return null
+        return res.arrayBuffer()
+      })
       .catch(() => null)
       .then((buf) => {
         if (!buf) this.rawCache.delete(id)
         return buf
       })
     this.rawCache.set(id, task)
+    if (this.rawCache.size > MAX_RAW_CACHE) {
+      const oldest = this.rawCache.keys().next().value
+      if (oldest) this.rawCache.delete(oldest)
+    }
     return task
   }
 
   private async loadDecodedBuffer(id: string, ctx: AudioContext): Promise<AudioBuffer | null> {
     const ready = this.bufferCache.get(id)
-    if (ready) return ready
+    if (ready) {
+      this.bufferCache.delete(id)
+      this.bufferCache.set(id, ready)
+      return ready
+    }
 
     const raw = await this.preload(id)
     if (!raw) return null
     try {
       const decoded = await ctx.decodeAudioData(raw.slice(0))
       this.bufferCache.set(id, decoded)
+      if (this.bufferCache.size > MAX_BUFFER_CACHE) {
+        const oldest = this.bufferCache.keys().next().value
+        if (oldest) this.bufferCache.delete(oldest)
+      }
       return decoded
     } catch {
+      this.rawCache.delete(id)
       return null
     }
+  }
+
+  private clearActiveFilters() {
+    for (const node of this.activeFilters) {
+      try {
+        node.disconnect()
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.activeFilters = []
   }
 
   private stopSourceOnly() {
@@ -149,6 +190,7 @@ class VoicePlayer {
         /* ignore */
       }
     }
+    this.clearActiveFilters()
   }
 
   stop() {
@@ -187,12 +229,14 @@ class VoicePlayer {
     const source = ctx.createBufferSource()
     source.buffer = buffer
 
+    const filters: AudioNode[] = []
     let tail: AudioNode = source
     if (mode === 'clear') {
       const hp = ctx.createBiquadFilter()
       hp.type = 'highpass'
       hp.frequency.value = 90
       tail.connect(hp)
+      filters.push(hp)
       tail = hp
     } else if (mode === 'headset') {
       const hp = ctx.createBiquadFilter()
@@ -209,6 +253,7 @@ class VoicePlayer {
       tail.connect(hp)
       hp.connect(lp)
       lp.connect(peak)
+      filters.push(hp, lp, peak)
       tail = peak
     } else {
       const hp = ctx.createBiquadFilter()
@@ -225,15 +270,18 @@ class VoicePlayer {
       tail.connect(hp)
       hp.connect(lp)
       lp.connect(peak)
+      filters.push(hp, lp, peak)
       tail = peak
     }
 
+    this.activeFilters = filters
     tail.connect(this.gainNode)
     this.applyGain(0.04)
 
     source.onended = () => {
       if (seq === this.playSeq) {
         this.activeSource = null
+        this.clearActiveFilters()
         this.setSnapshot(null, null)
         onEnded?.()
       }

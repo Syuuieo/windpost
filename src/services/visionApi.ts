@@ -43,7 +43,31 @@ interface LocalHeartRecord {
 type LocalHeartStore = Record<string, LocalHeartRecord>
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isSafeImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('idb:')
+  )
+}
+
+function isSafeAudioUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  return (
+    trimmed.startsWith('data:audio/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith(VOICE_IDB_PREFIX)
+  )
 }
 
 function safeParse<T>(raw: string | null, fallback: T): T {
@@ -85,10 +109,18 @@ export function fitLocalBudget(list: StoredVision[]): StoredVision[] {
 
 function writeStored(list: StoredVision[]) {
   if (typeof window === 'undefined') return false
+  const keptCodes = new Set<string>()
   let attempt = fitLocalBudget(list)
   for (;;) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(attempt))
+      for (const item of attempt) keptCodes.add(item.code.toUpperCase())
+      for (const item of list) {
+        const key = item.code.toUpperCase()
+        if (!keptCodes.has(key) && item.packet.voice?.startsWith(VOICE_IDB_PREFIX)) {
+          void deleteMedia(`vision-voice:${key}`)
+        }
+      }
       return true
     } catch {
       if (attempt.length === 0) return false
@@ -155,13 +187,19 @@ function makeLocalCode() {
 
 function storedToSignal(item: StoredVision): RadioSignal {
   const storedHearts = Number.isFinite(item.hearts) ? item.hearts ?? 0 : 0
+  const safeImage = isSafeImageUrl(item.packet.image) ? item.packet.image : PLACEHOLDER_IMAGE
+  const safeVoice = isSafeAudioUrl(item.packet.voice) ? item.packet.voice : null
+  const packet =
+    safeImage === item.packet.image && safeVoice === item.packet.voice
+      ? item.packet
+      : { ...item.packet, image: safeImage, voice: safeVoice }
   return applyLocalBoost({
     code: item.code,
-    packet: item.packet,
+    packet,
     hearts: storedHearts,
     echoes: Array.isArray(item.echoes) ? item.echoes : [],
     visibility: item.visibility === 'private' ? 'private' : 'public',
-    origin: 'local',
+    origin: item.origin === 'cloud' ? 'cloud' : 'local',
     publishedAt: item.savedAt,
   })
 }
@@ -182,19 +220,21 @@ function storedToPreview(item: StoredVision): RadioSignalPreview {
     hasVoice: Boolean(signal.packet.voice),
     hearts: signal.hearts,
     visibility: signal.visibility,
-    origin: 'local',
+    origin: signal.origin,
     publishedAt: signal.publishedAt,
   }
 }
 
-function rememberLocal(signal: RadioSignal, ownerToken?: string, storedImage?: string) {
+async function rememberLocal(signal: RadioSignal, ownerToken?: string, storedImage?: string) {
   const list = readStored()
   const image = storedImage ?? signal.packet.image
   const codeKey = signal.code.toUpperCase()
   let voice = signal.packet.voice
   if (voice && !voice.startsWith(VOICE_IDB_PREFIX) && voice.length > MAX_INLINE_VOICE_CHARS) {
-    void putMedia(`vision-voice:${codeKey}`, voice)
-    voice = `${VOICE_IDB_PREFIX}${codeKey}`
+    const savedToIdb = await putMedia(`vision-voice:${codeKey}`, voice)
+    if (savedToIdb) {
+      voice = `${VOICE_IDB_PREFIX}${codeKey}`
+    }
   }
   const nextPacket =
     image === signal.packet.image && voice === signal.packet.voice
@@ -287,7 +327,7 @@ function decodePreview(value: unknown): RadioSignalPreview | null {
     title: value.title,
     sender: typeof value.sender === 'string' ? value.sender : '地表某人',
     city: value.city,
-    thumbnail: value.thumbnail,
+    thumbnail: isSafeImageUrl(value.thumbnail) ? value.thumbnail : PLACEHOLDER_IMAGE,
     tempC: typeof value.tempC === 'number' ? value.tempC : 0,
     windLevel: typeof value.windLevel === 'number' ? value.windLevel : 0,
     scentTag: typeof value.scentTag === 'string' ? value.scentTag : '',
@@ -306,9 +346,16 @@ function decodeSignal(value: unknown): RadioSignal | null {
   const code = value.code.toUpperCase()
   const seed = getSeedSignal(code)
   if (seed) return applyLocalBoost(seed)
+  const rawPacket = value.packet as unknown as VisionPacket
+  const safeImage = isSafeImageUrl(rawPacket.image) ? rawPacket.image : PLACEHOLDER_IMAGE
+  const safeVoice = isSafeAudioUrl(rawPacket.voice) ? rawPacket.voice : null
+  const packet =
+    safeImage === rawPacket.image && safeVoice === rawPacket.voice
+      ? rawPacket
+      : { ...rawPacket, image: safeImage, voice: safeVoice }
   return {
     code,
-    packet: value.packet as unknown as VisionPacket,
+    packet,
     hearts: typeof value.hearts === 'number' ? value.hearts : 0,
     echoes: Array.isArray(value.echoes) ? (value.echoes as VisionEcho[]) : [],
     visibility: value.visibility === 'private' ? 'private' : 'public',
@@ -440,7 +487,7 @@ export async function publishRadioSignal(packet: VisionPacket, visibility: Visio
     const ownerToken = typeof data.ownerToken === 'string' && /^[0-9a-f]{48}$/.test(data.ownerToken)
       ? data.ownerToken
       : undefined
-    rememberLocal(signal, ownerToken, thumbnail)
+    await rememberLocal(signal, ownerToken, thumbnail)
     return {
       code: data.code,
       link: buildSignalLink(data.code),
@@ -457,7 +504,7 @@ export async function publishRadioSignal(packet: VisionPacket, visibility: Visio
     } catch {
       /* 原图过大或无法解码时用纯色占位，保证记录本身不丢 */
     }
-    rememberLocal(signal, undefined, storedImage)
+    await rememberLocal(signal, undefined, storedImage)
     return {
       code,
       link: buildSignalLink(code),
@@ -487,10 +534,15 @@ export async function sendRadioHeartbeat(
     )
     if (typeof data.hearts !== 'number') throw new Error('INVALID_RESPONSE')
     const cloudEchoes = Array.isArray(data.echoes) ? (data.echoes as VisionEcho[]) : []
+    const offlineEchoes = localBoost(normalized)?.echoes ?? []
+    const mergedById = new Map<string, VisionEcho>()
+    for (const item of [...offlineEchoes, ...cloudEchoes]) {
+      mergedById.set(item.id, item)
+    }
     clearLocalBoost(normalized)
     return {
       hearts: data.hearts,
-      echoes: sortEchoes(cloudEchoes),
+      echoes: sortEchoes([...mergedById.values()]),
       source: 'cloud',
     }
   } catch {
