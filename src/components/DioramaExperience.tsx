@@ -72,6 +72,7 @@ interface DioramaExperienceProps {
   initialAlbumOpen?: boolean
   onOpenAlbum?: () => void
   onSceneChange?: (sceneId: DioramaSceneId) => void
+  onSceneReady?: () => void
   onExitWorld?: () => void
 }
 
@@ -101,8 +102,13 @@ export function DioramaExperience({
   initialAlbumOpen = false,
   onOpenAlbum,
   onSceneChange,
+  onSceneReady,
   onExitWorld,
 }: DioramaExperienceProps) {
+  const onSceneReadyRef = useRef(onSceneReady)
+  useEffect(() => {
+    onSceneReadyRef.current = onSceneReady
+  }, [onSceneReady])
   const hostRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<DioramaWorld | null>(null)
   const spatialAudioRef = useRef<SpatialSceneAudio | null>(null)
@@ -449,10 +455,12 @@ export function DioramaExperience({
       return
     }
     worldRef.current = world
+    const readyRafId = window.requestAnimationFrame(() => onSceneReadyRef.current?.())
     if (import.meta.env.DEV) {
       ;(window as unknown as { __diorama?: DioramaWorld }).__diorama = world
     }
     return () => {
+      window.cancelAnimationFrame(readyRafId)
       world.dispose()
       worldRef.current = null
       breathRef.current?.stop()

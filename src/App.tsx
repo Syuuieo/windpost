@@ -165,8 +165,12 @@ export default function App() {
     setLensOpen(true)
   }, [])
 
+  const [diveReady, setDiveReady] = useState(false)
+
   const diveIntoWorld = useCallback(
     (sceneId: DioramaSceneId, title: string, mode: CloudDiveMode, radioCode?: string | null) => {
+      const meta = DIORAMA_SCENES.find((s) => s.id === sceneId)
+      setDiveReady(false)
       setDiveState({
         active: true,
         mode,
@@ -175,7 +179,9 @@ export default function App() {
         targetSub:
           mode === 'core'
             ? '6,371.4 KM · 落日六号地心耐压舱'
-            : '正在切入 3D 实景世界',
+            : meta
+              ? `${meta.region} · ${meta.city}`
+              : '正在切入 3D 实景世界',
         radioCode,
       })
     },
@@ -596,6 +602,7 @@ export default function App() {
                   navigate('post')
                 }}
                 onOpenAlbum={openGlobalAlbum}
+                onSceneReady={() => setDiveReady(true)}
                 onSceneChange={(nextId) => {
                   const nextMeta = DIORAMA_SCENES.find((s) => s.id === nextId)
                   setPendingDiorama((prev) =>
@@ -661,6 +668,7 @@ export default function App() {
           mode={diveState.mode}
           targetTitle={diveState.targetTitle}
           targetSub={diveState.targetSub}
+          ready={diveReady}
           onMidpoint={handleDiveMidpoint}
           onDone={handleDiveDone}
         />

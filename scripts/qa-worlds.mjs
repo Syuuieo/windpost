@@ -194,6 +194,19 @@ async function run() {
     await page.waitForTimeout(2200)
     await page.screenshot({ path: path.join(OUT_DIR, '00-radio-globe.png') })
 
+    // Verify GlobalAlbumDrawer opens cleanly without mounting 3D diorama
+    const albumBtn = page.locator('button', { hasText: '纪念册' }).first()
+    await albumBtn.waitFor({ state: 'visible', timeout: 6000 })
+    await albumBtn.click()
+    const albumDialog = page.locator('dialog[aria-label*="纪念册"]').first()
+    await albumDialog.waitFor({ state: 'visible', timeout: 4000 })
+    const coldStartCount = await page.locator('button', { hasText: '返回地球' }).count()
+    if (coldStartCount !== 0) {
+      throw new Error(`Expected 0 diorama cold-start buttons inside GlobalAlbumDrawer, found ${coldStartCount}`)
+    }
+    await page.keyboard.press('Escape')
+    await albumDialog.waitFor({ state: 'hidden', timeout: 4000 })
+
     const results = []
 
     for (let i = 0; i < CURATED_WORLDS.length; i += 1) {
@@ -237,7 +250,12 @@ async function run() {
         } | luma=${pixelCheck.meanLuma} std=${pixelCheck.stdDev} (errors: ${newErrors})`,
       )
 
-      await backBtn.click()
+      if (i === 0) {
+        await page.goBack({ waitUntil: 'domcontentloaded' })
+        await page.locator('button', { hasText: city.match }).first().waitFor({ state: 'visible', timeout: 8000 })
+      } else {
+        await backBtn.click()
+      }
       await page.waitForTimeout(900)
     }
 
@@ -264,6 +282,8 @@ async function run() {
     await mobilePage.goto(`${BASE_URL}/#/world/paris`, { waitUntil: 'domcontentloaded' })
     const mobileBack = mobilePage.locator('button', { hasText: '返回地球' }).first()
     await mobileBack.waitFor({ state: 'visible', timeout: 14000 })
+    const mobileFlight = mobilePage.locator('button', { hasText: '飞行' }).first()
+    await mobileFlight.waitFor({ state: 'visible', timeout: 6000 })
     await mobilePage.waitForTimeout(2200)
     const mobileCanvas = await sampleCanvasNonBlank(mobilePage, 300, 300)
     const mobileBuf = await mobilePage.screenshot({ path: path.join(OUT_DIR, '13-mobile-paris.png') })

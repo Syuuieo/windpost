@@ -60,4 +60,24 @@ describe('saveStoryRelay', () => {
 
     expect(() => saveStoryRelay(stateWith([frame('act-1')]))).not.toThrow()
   })
+
+  it('persists wish and memories across saveStoryRelay and loadStoryRelay', () => {
+    const localStorage = createQuotaStorage(50_000)
+    Object.defineProperty(globalThis, 'window', {
+      value: { localStorage },
+      configurable: true,
+    })
+
+    saveStoryRelay({
+      ...DEFAULT_STORY_RELAY,
+      completedPrologue: true,
+      wish: '想再去一次哈尔滨的初雪',
+      memories: [frame('act-1', 120), frame('act-8', 140)],
+    })
+
+    const loaded = loadStoryRelay()
+    expect(loaded.wish).toBe('想再去一次哈尔滨的初雪')
+    expect(loaded.memories).toHaveLength(2)
+    expect(loaded.memories[1]?.act).toBe('act-8')
+  })
 })

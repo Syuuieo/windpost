@@ -95,4 +95,29 @@ describe('modalStack', () => {
     windowStub.dispatchKey('Escape')
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it('tracks multi-layer LIFO Escape dismissal cleanly with hasOpenModal', () => {
+    const closed: string[] = []
+    expect(hasOpenModal()).toBe(false)
+
+    const pop1 = pushModal('layer-1', () => closed.push('1'))
+    const pop2 = pushModal('layer-2', () => closed.push('2'))
+    const pop3 = pushModal('layer-3', () => closed.push('3'))
+    expect(hasOpenModal()).toBe(true)
+
+    windowStub.dispatchKey('Escape')
+    expect(closed).toEqual(['3'])
+    pop3()
+    expect(hasOpenModal()).toBe(true)
+
+    windowStub.dispatchKey('Escape')
+    expect(closed).toEqual(['3', '2'])
+    pop2()
+    expect(hasOpenModal()).toBe(true)
+
+    windowStub.dispatchKey('Escape')
+    expect(closed).toEqual(['3', '2', '1'])
+    pop1()
+    expect(hasOpenModal()).toBe(false)
+  })
 })
