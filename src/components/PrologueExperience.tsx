@@ -2535,8 +2535,9 @@ export function PrologueExperience({
 
       {/* Act VI fullscreen click/tap dusk lake to herd fireflies */}
       {phase === 'explore' && panel === 'fireflies' && !quote && (
-        <div
-          className="fixed inset-0 z-[32] cursor-crosshair"
+        <button
+          type="button"
+          className="fixed inset-0 z-[32] cursor-crosshair bg-transparent"
           onClick={(event) => wakeFirefly(event.clientX, event.clientY)}
           aria-label="轻点暮色湖畔唤醒流萤"
         />
@@ -3030,7 +3031,6 @@ export function PrologueExperience({
                 maxLength={48}
                 placeholder="写一句心愿，放飞一颗划过草原的流星…"
                 aria-label="输入流星心愿"
-                autoFocus
                 className="min-w-0 flex-1 bg-transparent font-serif text-[12.5px] text-[#fff8ee] placeholder:text-white/42 focus:outline-none"
               />
               <button

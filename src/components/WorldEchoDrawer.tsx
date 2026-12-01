@@ -109,11 +109,15 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[80] flex justify-end bg-[#02050c]/45 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label={`${title} 的回声`} onClick={() => setOpen(false)}>
-          <aside
-            className="flex h-full w-full max-w-[430px] flex-col border-l border-signal/25 bg-[#060a14]/85 px-5 pb-16 pt-6 shadow-[-24px_0_80px_-30px_rgba(0,0,0,0.95)] backdrop-blur-2xl sm:px-6"
-            onClick={(event) => event.stopPropagation()}
-          >
+        <dialog open aria-modal="true" aria-label={`${title} 的回声`} className="fixed inset-0 z-[80] m-0 flex h-dvh max-h-none w-screen max-w-none justify-end border-0 bg-transparent p-0">
+          <button
+            type="button"
+            aria-label="收起回声"
+            tabIndex={-1}
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 cursor-default bg-[#02050c]/45 backdrop-blur-[2px]"
+          />
+          <aside className="relative z-10 flex h-full w-full max-w-[430px] flex-col border-l border-signal/25 bg-[#060a14]/85 px-5 pb-16 pt-6 shadow-[-24px_0_80px_-30px_rgba(0,0,0,0.95)] backdrop-blur-2xl sm:px-6">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-[10px] tracking-[0.24em] text-signal/80">RESONANCE ARCHIVE</p>
@@ -189,7 +193,7 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
               {notice && <p className="mt-3 font-serif text-[11.5px] tracking-[0.04em] text-signal/85">{notice}</p>}
             </div>
           </aside>
-        </div>
+        </dialog>
       )}
     </>
   )

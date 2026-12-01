@@ -97,6 +97,8 @@ describe('open horizon worlds', () => {
     let hasHorizonWater = false
     let waterHeight = Number.NaN
     let groundHeight = Number.NaN
+    let cylinderMismatch = 0
+    let boxMismatch = 0
     group.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return
       const geometry = object.geometry
@@ -108,15 +110,18 @@ describe('open horizon worlds', () => {
         }
       }
       if (geometry instanceof THREE.CylinderGeometry) {
-        expect(
-          geometry.parameters.radiusTop === 4.35 && geometry.parameters.radiusBottom === 1.45,
-        ).toBe(false)
+        if (geometry.parameters.radiusTop === 4.35 && geometry.parameters.radiusBottom === 1.45) {
+          cylinderMismatch += 1
+        }
       }
       if (geometry instanceof THREE.BoxGeometry) {
-        expect(geometry.parameters.width).not.toBe(7.36)
-        expect(geometry.parameters.width).not.toBe(7.38)
+        if (geometry.parameters.width === 7.36 || geometry.parameters.width === 7.38) {
+          boxMismatch += 1
+        }
       }
     })
+    expect(cylinderMismatch).toBe(0)
+    expect(boxMismatch).toBe(0)
     expect(hasHorizonWater).toBe(true)
     expect(waterHeight).toBeGreaterThan(groundHeight)
   })
@@ -186,11 +191,12 @@ describe('open horizon worlds', () => {
     let hasOpenGround = false
     let hasForegroundDeck = false
     let hasHorizon = false
+    let horizonVariant: unknown = null
     group.traverse((object) => {
       if (object.userData.foregroundDeck) hasForegroundDeck = true
       if (object.name === `horizon-${meta.horizonStyle}`) {
         hasHorizon = true
-        expect(object.userData.horizonVariant).toBe(meta.id)
+        horizonVariant = object.userData.horizonVariant
       }
       if (
         object instanceof THREE.Mesh &&
@@ -203,34 +209,23 @@ describe('open horizon worlds', () => {
     expect(hasOpenGround).toBe(true)
     expect(hasForegroundDeck).toBe(true)
     expect(hasHorizon).toBe(true)
+    expect(horizonVariant).toBe(meta.id)
 
     const [px, py, pz] = meta.walkView.pos
     const [, ly] = meta.walkView.look
     const elevated = meta.id === 'core'
-    const nativeScene = ['agra', 'georgia', 'rapanui', 'griffith', 'giza', 'rome', 'kyoto', 'paris', 'iceland', 'dali', 'harbin'].includes(meta.id)
-    if (nativeScene) {
-      expect(meta.encounters).toHaveLength(3)
-      expect(meta.defaultHour).toBeDefined()
-      expect(py).toBeGreaterThanOrEqual(1.65)
-      expect(py).toBeLessThanOrEqual(1.95)
-      expect(pz).toBeGreaterThanOrEqual(6.5)
-      expect(pz).toBeLessThanOrEqual(16)
-      expect(Math.abs(px)).toBeLessThanOrEqual(6)
-      expect(ly).toBeGreaterThanOrEqual(3.2)
-      expect(ly).toBeLessThanOrEqual(6.5)
-      expect(meta.walkView.fov).toBeGreaterThanOrEqual(50)
-      expect(meta.walkView.fov).toBeLessThanOrEqual(60)
-    } else {
-      expect(py).toBeGreaterThanOrEqual(elevated ? 2.1 : 1.65)
-      expect(py).toBeLessThanOrEqual(elevated ? 2.4 : 1.95)
-      expect(pz).toBeGreaterThanOrEqual(6.5)
-      expect(pz).toBeLessThanOrEqual(16)
-      expect(Math.abs(px)).toBeLessThanOrEqual(6)
-      expect(ly).toBeGreaterThanOrEqual(3.2)
-      expect(ly).toBeLessThanOrEqual(6.5)
-      expect(meta.walkView.fov).toBeGreaterThanOrEqual(50)
-      expect(meta.walkView.fov).toBeLessThanOrEqual(60)
-    }
+    const isNative = !elevated
+    expect(meta.encounters).toHaveLength(isNative ? 3 : 5)
+    expect(isNative ? meta.defaultHour !== undefined : true).toBe(true)
+    expect(py).toBeGreaterThanOrEqual(elevated ? 2.1 : 1.65)
+    expect(py).toBeLessThanOrEqual(elevated ? 2.4 : 1.95)
+    expect(pz).toBeGreaterThanOrEqual(6.5)
+    expect(pz).toBeLessThanOrEqual(16)
+    expect(Math.abs(px)).toBeLessThanOrEqual(6)
+    expect(ly).toBeGreaterThanOrEqual(3.2)
+    expect(ly).toBeLessThanOrEqual(6.5)
+    expect(meta.walkView.fov).toBeGreaterThanOrEqual(50)
+    expect(meta.walkView.fov).toBeLessThanOrEqual(60)
 
     const bounds = new THREE.Box3().setFromObject(group)
     expect(Number.isFinite(bounds.min.x)).toBe(true)

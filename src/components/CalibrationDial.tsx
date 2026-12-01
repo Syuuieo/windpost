@@ -74,26 +74,18 @@ export function CalibrationDial({ value, inZone, onChange, disabled }: Calibrati
       onPointerCancel={() => {
         dragging.current = false
       }}
-      role="slider"
-      aria-label="声学频率校准"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(value * 100)}
-      tabIndex={disabled ? -1 : 0}
-      onKeyDown={(event) => {
-        if (disabled) return
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-          event.preventDefault()
-          onChange(Math.max(0, value - 0.02))
-        }
-        if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-          event.preventDefault()
-          onChange(Math.min(1, value + 0.02))
-        }
-        if (event.key === 'Home') onChange(0)
-        if (event.key === 'End') onChange(1)
-      }}
     >
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={2}
+        value={Math.round(value * 100)}
+        disabled={disabled}
+        aria-label="声学频率校准"
+        onChange={(event) => onChange(Number(event.target.value) / 100)}
+        className="sr-only"
+      />
       <div
         className="pointer-events-none absolute inset-8 rounded-full transition-all duration-500"
         style={{

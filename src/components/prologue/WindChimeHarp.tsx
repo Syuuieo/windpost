@@ -293,10 +293,9 @@ export function WindChimeHarp({ open, onClose, onPlayNote, docked = true }: Wind
 
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Timbre toggle */}
-          <div
-            role="group"
+          <fieldset
             aria-label="切换音色"
-            className="flex items-center rounded-full border border-white/14 bg-[#070f21]/65 p-0.5"
+            className="m-0 flex min-w-0 items-center rounded-full border border-white/14 bg-[#070f21]/65 p-0.5"
           >
             <button
               type="button"
@@ -322,7 +321,7 @@ export function WindChimeHarp({ open, onClose, onPlayNote, docked = true }: Wind
             >
               钢琴
             </button>
-          </div>
+          </fieldset>
 
           <span className="hidden h-3.5 w-px bg-white/14 sm:inline-block" />
 

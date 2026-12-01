@@ -40,11 +40,11 @@ export function DioramaPhotoComposer({
   onSave,
 }: DioramaPhotoComposerProps) {
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#030712]/72 px-4 py-6 backdrop-blur-sm"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="写下纪念册留言"
+      className="fixed inset-0 z-[60] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-[#030712]/72 px-4 py-6 backdrop-blur-sm"
     >
       <div className="cinema-surface animate-fade-up no-scrollbar max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[26px] p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
@@ -115,7 +115,7 @@ export function DioramaPhotoComposer({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
 
@@ -171,22 +171,27 @@ export function DioramaAlbumOverlay({
   if (!open) return null
 
   return (
-    <div
-      className={`fixed inset-0 z-[60] flex bg-[#030712]/74 px-4 py-6 backdrop-blur-sm ${
-        immersive ? 'items-stretch justify-end p-0 sm:p-3' : 'items-center justify-center'
-      }`}
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="风信纪念册"
-      onClick={onClose}
+      className={`fixed inset-0 z-[60] m-0 flex h-dvh max-h-none w-screen max-w-none border-0 bg-transparent px-4 py-6 ${
+        immersive ? 'items-stretch justify-end p-0 sm:p-3' : 'items-center justify-center'
+      }`}
     >
+      <button
+        type="button"
+        aria-label="关闭纪念册"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-[#030712]/74 backdrop-blur-sm"
+      />
       <div
-        className={`cinema-surface animate-fade-up no-scrollbar overflow-y-auto ${
+        className={`cinema-surface animate-fade-up no-scrollbar relative z-10 overflow-y-auto ${
           immersive
             ? 'h-full max-h-none w-full max-w-[520px] rounded-none border-l border-signal/25 p-5 sm:rounded-[28px] sm:p-7'
             : 'max-h-[88dvh] w-full max-w-[840px] rounded-[28px] p-5 sm:p-7'
         }`}
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -424,6 +429,6 @@ export function DioramaAlbumOverlay({
           </>
         )}
       </div>
-    </div>
+    </dialog>
   )
 }

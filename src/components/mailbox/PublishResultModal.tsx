@@ -22,14 +22,20 @@ export function PublishResultModal({
   const locallyOnly = result.source === 'local'
 
   return (
-    <div
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-[#060c1a]/80 px-4 backdrop-blur-md"
-      onClick={onClose}
+    <dialog
+      open
+      aria-modal="true"
+      aria-label="视野寄出回执"
+      className="fixed inset-0 z-[75] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent p-0 px-4"
     >
-      <div
-        className="relative max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] border border-white/15 bg-[#0d1832]/95 p-5 shadow-2xl sm:p-6"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <button
+        type="button"
+        aria-label="关闭弹窗"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-[#060c1a]/80 backdrop-blur-md"
+      />
+      <div className="relative z-10 max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] border border-white/15 bg-[#0d1832]/95 p-5 shadow-2xl sm:p-6">
         <div className="flex gap-4">
           <img
             src={result.signal.packet.image}
@@ -125,6 +131,6 @@ export function PublishResultModal({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }

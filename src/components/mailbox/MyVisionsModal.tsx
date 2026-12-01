@@ -44,17 +44,20 @@ export function MyVisionsModal({
   if (!open) return null
 
   return (
-    <div
-      className="fixed inset-0 z-[78] flex items-center justify-center bg-[#060c1a]/80 px-4 backdrop-blur-md"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="我寄出的视野"
-      onClick={onClose}
+      className="fixed inset-0 z-[78] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent p-0 px-4"
     >
-      <div
-        className="no-scrollbar max-h-[86dvh] w-full max-w-[560px] overflow-y-auto rounded-[28px] border border-white/15 bg-[#0d1832]/95 p-5 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <button
+        type="button"
+        aria-label="关闭弹窗"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-[#060c1a]/80 backdrop-blur-md"
+      />
+      <div className="no-scrollbar relative z-10 max-h-[86dvh] w-full max-w-[560px] overflow-y-auto rounded-[28px] border border-white/15 bg-[#0d1832]/95 p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="font-mono text-[10px] tracking-[0.24em] text-signal/75">MY VISIONS</div>
@@ -177,6 +180,6 @@ export function MyVisionsModal({
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   )
 }

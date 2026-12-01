@@ -94,17 +94,20 @@ export function FieldJournalModal({
   ).length
 
   return (
-    <div
-      className="fixed inset-0 z-[55] flex items-center justify-center bg-[#030712]/58 px-4 py-6 backdrop-blur-sm"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="草原传感观测手账"
-      onClick={onClose}
+      className="fixed inset-0 z-[55] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-4 py-6"
     >
-      <div
-        className="cinema-surface animate-fade-up no-scrollbar relative max-h-[86dvh] w-full max-w-[660px] overflow-y-auto rounded-[26px] p-5 sm:p-7"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <button
+        type="button"
+        aria-label="关闭手账"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-[#030712]/58 backdrop-blur-sm"
+      />
+      <div className="cinema-surface animate-fade-up no-scrollbar relative z-10 max-h-[86dvh] w-full max-w-[660px] overflow-y-auto rounded-[26px] p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
@@ -322,6 +325,6 @@ export function FieldJournalModal({
           </>
         )}
       </div>
-    </div>
+    </dialog>
   )
 }

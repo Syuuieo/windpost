@@ -7,10 +7,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint src",
+    "lint": "oxlint --deny-warnings src functions scripts vite.config.ts",
+    "typecheck": "tsc -b",
     "preview": "vite preview",
+    "qa:budget": "node scripts/check-budget.mjs",
     "qa:worlds": "node scripts/qa-worlds.mjs",
     "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   },
   "dependencies": {
     "react": "^19.3.1",

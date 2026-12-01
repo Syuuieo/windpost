@@ -63,13 +63,17 @@ export function EndingSequenceOverlay({
   return (
     <>
       {phase === 'intro_call' && (
-        <div
-          className="fixed inset-x-0 bottom-0 z-[42] flex cursor-pointer flex-col items-center px-4 pb-[max(1.4rem,env(safe-area-inset-bottom))] sm:pb-8"
-          onClick={onAdvanceIntro}
-        >
+        <div className="fixed inset-x-0 bottom-0 z-[42] flex flex-col items-center px-4 pb-[max(1.4rem,env(safe-area-inset-bottom))] sm:pb-8">
+          <button
+            type="button"
+            aria-label="继续序章对话"
+            tabIndex={-1}
+            onClick={onAdvanceIntro}
+            className="fixed inset-0 cursor-pointer bg-transparent"
+          />
           <div
             key={introBeat}
-            className="cinema-caption cinema-surface w-full max-w-[660px] rounded-[26px] px-6 py-5 sm:px-8 sm:py-6"
+            className="cinema-caption cinema-surface relative z-10 w-full max-w-[660px] rounded-[26px] px-6 py-5 sm:px-8 sm:py-6"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-serif text-[12px] tracking-[0.08em] text-signal">
@@ -119,14 +123,20 @@ export function EndingSequenceOverlay({
                 </button>
               </div>
             </div>
-            <p className="mt-3 font-serif text-[16px] font-normal leading-[1.85] tracking-[0.04em] text-[#fff8ee] sm:text-[18px]">
-              {currentIntroBeat.text}
-            </p>
-            {currentIntroBeat.sub && (
-              <p className="mt-2 font-serif text-[12.5px] leading-[1.7] text-white/58">
-                {currentIntroBeat.sub}
+            <button
+              type="button"
+              onClick={onAdvanceIntro}
+              className="mt-3 block w-full cursor-pointer text-left"
+            >
+              <p className="font-serif text-[16px] font-normal leading-[1.85] tracking-[0.04em] text-[#fff8ee] sm:text-[18px]">
+                {currentIntroBeat.text}
               </p>
-            )}
+              {currentIntroBeat.sub && (
+                <p className="mt-2 font-serif text-[12.5px] leading-[1.7] text-white/58">
+                  {currentIntroBeat.sub}
+                </p>
+              )}
+            </button>
             <div className="mt-4 flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 {Array.from({ length: introBeatsTotal }, (_, idx) => (

@@ -66,4 +66,18 @@ describe('cameraRig', () => {
     expect(state.walkFov).toBeLessThan(47)
     expect(state.walkFov).toBeGreaterThan(44)
   })
+
+  it('resolves zero movement when no keys or axes are active and ignores opposing keys', () => {
+    expect(resolveMoveInput({ x: 0, y: 0 }, new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD']))).toEqual({
+      fwd: 0,
+      right: 0,
+      up: 0,
+    })
+  })
+
+  it('clamps flight altitude at minimum height when descending', () => {
+    const pos = new THREE.Vector3(0, 3, 0)
+    stepFlight(pos, 0, 0, { fwd: 0, right: 0, up: -1 }, 10)
+    expect(pos.y).toBe(1.8)
+  })
 })

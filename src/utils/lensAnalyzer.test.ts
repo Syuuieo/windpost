@@ -41,4 +41,15 @@ describe('lensAnalyzer', () => {
     const result = analyzePixelBuffer(new Uint8ClampedArray(16))
     expect(result).toBeNull()
   })
+
+  it('classifies green foliage, blue sky, and crisp daylight scenes', () => {
+    const foliage = analyzePixelBuffer(makeSolidBuffer(50, 170, 60))
+    expect(foliage?.moodId).toBe('lush_foliage')
+
+    const sky = analyzePixelBuffer(makeSolidBuffer(70, 130, 230))
+    expect(sky?.moodId).toBe('blue_sky')
+
+    const daylight = analyzePixelBuffer(makeSolidBuffer(180, 180, 180))
+    expect(daylight?.moodId).toBe('crisp_daylight')
+  })
 })

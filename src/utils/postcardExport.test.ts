@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { wrapCanvasLines } from './canvasExport'
-import { formatGeoCoords, visionCoordinates } from './postcardExport'
+import { formatGeoCoords, visionCode, visionCoordinates } from './postcardExport'
 
 function makeFakeCtx() {
   return {
@@ -27,5 +27,13 @@ describe('postcardExport coordinates & wrapping', () => {
     const wrapped = wrapCanvasLines(ctx, '一二三四五六七八九十甲乙丙丁', 50, 2)
     expect(wrapped).toHaveLength(2)
     expect(wrapped[1].endsWith('…')).toBe(true)
+  })
+
+  it('derives deterministic visionCode and falls back cleanly for unknown cities', () => {
+    const code1 = visionCode('test-packet-id')
+    const code2 = visionCode('test-packet-id')
+    expect(code1).toBe(code2)
+    expect(code1).toMatch(/^VE-[0-9A-Z]+$/)
+    expect(visionCoordinates('未知之城')).toContain('°')
   })
 })

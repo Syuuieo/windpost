@@ -121,14 +121,10 @@ describe('Phase 1 pure-3D cinema features', () => {
     expect(Number.isFinite(vantage!.yaw)).toBe(true)
     expect(Number.isFinite(vantage!.pitch)).toBe(true)
 
-    if (ride) {
-      expect(rideAnchor).not.toBeNull()
-      const anchor = rideAnchor!()
-      expect(anchor).not.toBeNull()
-      expect(anchor!.pos.toArray().every(Number.isFinite)).toBe(true)
-    } else {
-      expect(rideAnchor).toBeNull()
-    }
+    const resolvedRideAnchor = rideAnchor as (() => { pos: THREE.Vector3 } | null) | null
+    const anchor = resolvedRideAnchor?.() ?? null
+    expect(Boolean(ride)).toBe(Boolean(resolvedRideAnchor))
+    expect(ride ? Boolean(anchor && anchor.pos.toArray().every(Number.isFinite)) : anchor === null).toBe(true)
   })
 
   it('builds flow-field sky v2 with differential vortex orbits and tree-ring star halos', () => {

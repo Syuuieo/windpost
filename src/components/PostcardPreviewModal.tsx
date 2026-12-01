@@ -220,17 +220,20 @@ export function PostcardPreviewModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#050a16]/84 px-3 py-4 backdrop-blur-md sm:px-6"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="明信片冲印台"
-      onClick={onClose}
+      className="fixed inset-0 z-[90] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-3 py-4 sm:px-6"
     >
-      <div
-        className="relative flex max-h-[94dvh] w-full max-w-[980px] flex-col overflow-hidden rounded-[28px] border border-white/14 bg-[#0d172e]/96 shadow-[0_36px_110px_-30px_rgba(2,6,18,0.95)]"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <button
+        type="button"
+        aria-label="关闭明信片预览"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-[#050a16]/84 backdrop-blur-md"
+      />
+      <div className="relative z-10 flex max-h-[94dvh] w-full max-w-[980px] flex-col overflow-hidden rounded-[28px] border border-white/14 bg-[#0d172e]/96 shadow-[0_36px_110px_-30px_rgba(2,6,18,0.95)]">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6">
           <div>
             <div className="font-mono text-[10px] tracking-[0.22em] text-signal/78">POSTCARD PRINT LAB</div>
@@ -423,6 +426,6 @@ export function PostcardPreviewModal({
           </aside>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }

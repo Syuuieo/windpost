@@ -150,17 +150,20 @@ export function NarrativeModals({
   return (
     <>
       {meadowShot && (
-        <div
-          className="fixed inset-0 z-[58] flex items-center justify-center bg-[#030712]/72 px-4 py-6 backdrop-blur-sm"
-          role="dialog"
+        <dialog
+          open
           aria-modal="true"
           aria-label="定格草原留影"
-          onClick={onCloseMeadowShot}
+          className="fixed inset-0 z-[58] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-4 py-6"
         >
-          <div
-            className="cinema-surface animate-fade-up w-full max-w-[560px] rounded-[28px] p-5 sm:p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <button
+            type="button"
+            aria-label="继续漫步"
+            tabIndex={-1}
+            onClick={onCloseMeadowShot}
+            className="fixed inset-0 cursor-default bg-[#030712]/72 backdrop-blur-sm"
+          />
+          <div className="cinema-surface animate-fade-up relative z-10 w-full max-w-[560px] rounded-[28px] p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="hud-label text-signal/85">MEADOW KEEPSAKE · 草原留影</div>
@@ -227,7 +230,7 @@ export function NarrativeModals({
               )}
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {quote && phase !== 'descending' && phase !== 'core_pulse' && (

@@ -731,17 +731,10 @@ export function RadioExperience({
                   const active = item.code === pendingCode
                   const walkableSceneId = WALKABLE_CITY_SCENE[item.city]
                   return (
-                    <div
+                    <button
                       key={item.code}
-                      role="button"
-                      tabIndex={0}
+                      type="button"
                       onClick={() => requestSignal(item)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault()
-                          requestSignal(item)
-                        }
-                      }}
                       className={`group flex w-full cursor-pointer items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
                         active
                           ? 'border-signal/55 bg-signal/12 shadow-[0_8px_28px_-12px_rgba(242,194,139,0.5)]'
@@ -795,7 +788,7 @@ export function RadioExperience({
                           {item.hasVoice && <span className="ml-auto text-sky-200/85">含原声</span>}
                         </div>
                       </div>
-                    </div>
+                    </button>
                   )
                 })}
           </div>

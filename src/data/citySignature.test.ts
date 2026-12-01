@@ -25,7 +25,7 @@ const CITIES = [
 describe('citySignature', () => {
   it('covers all eighteen global cities', () => {
     for (const city of CITIES) {
-      expect(CITY_SIGNATURES[city], city).toBeTruthy()
+      expect(CITY_SIGNATURES[city]).toBeTruthy()
     }
   })
 

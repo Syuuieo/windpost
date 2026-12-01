@@ -104,10 +104,9 @@ export function IntroRitual({
 
       {/* 桌面端实景草原实时天色切换胶囊（左下角，稳居坐标铭文上方，100% 避让右下角角标） */}
       {sceneMounted && !opening && onChangeCoverStage && (
-        <div
-          role="group"
+        <fieldset
           aria-label="切换实景草原天色"
-          className="animate-fade-in pointer-events-auto absolute bottom-16 left-7 z-20 hidden items-center gap-1 rounded-full border border-white/12 bg-[#060c1a]/62 p-1 shadow-[0_14px_38px_-14px_rgba(3,7,18,0.88)] backdrop-blur-xl sm:flex"
+          className="animate-fade-in pointer-events-auto absolute bottom-16 left-7 z-20 m-0 hidden min-w-0 items-center gap-1 rounded-full border border-white/12 bg-[#060c1a]/62 p-1 shadow-[0_14px_38px_-14px_rgba(3,7,18,0.88)] backdrop-blur-xl sm:flex"
         >
           {COVER_SKY_OPTIONS.map((option) => {
             const selected = option.stage === coverStage
@@ -134,7 +133,7 @@ export function IntroRitual({
               </button>
             )
           })}
-        </div>
+        </fieldset>
       )}
 
       {/* 桌面端 3D 实景草原巡航状态徽标 */}

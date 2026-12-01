@@ -258,11 +258,11 @@ export function SignalViewer({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex flex-col bg-[#091122] pt-[58px] text-[#fff8ee] sm:pt-[68px]"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label={`接收来自${packet.city}的视野`}
+      className="fixed inset-0 z-[80] m-0 flex h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#091122] p-0 pt-[58px] text-[#fff8ee] sm:pt-[68px]"
     >
       <header className="flex shrink-0 items-center gap-1.5 border-y border-white/10 bg-[#070e1f]/86 px-2.5 py-2 backdrop-blur-xl sm:gap-3 sm:px-5 sm:py-2.5">
         <button
@@ -626,6 +626,6 @@ export function SignalViewer({
           onToast={showToast}
         />
       )}
-    </div>
+    </dialog>
   )
 }

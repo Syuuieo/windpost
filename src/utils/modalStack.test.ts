@@ -25,9 +25,9 @@ function createWindowStub() {
     dispatchKey(key: string) {
       const event = {
         key,
-        preventDefault: vi.fn(),
-        stopPropagation: vi.fn(),
-        stopImmediatePropagation: vi.fn(),
+        preventDefault: vi.fn<() => void>(),
+        stopPropagation: vi.fn<() => void>(),
+        stopImmediatePropagation: vi.fn<() => void>(),
       }
       for (const fn of [...(listeners.get('keydown') ?? [])]) {
         fn(event)
@@ -83,7 +83,7 @@ describe('modalStack', () => {
   })
 
   it('removes a modal cleanly via removeModal and ignores non-Escape keys', () => {
-    const onClose = vi.fn()
+    const onClose = vi.fn<() => void>()
     pushModal('drawer', onClose)
 
     windowStub.dispatchKey('Enter')

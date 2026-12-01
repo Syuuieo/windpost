@@ -602,13 +602,19 @@ function SensoryLensContent({
     : '#f2c28b'
 
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#03060e]/82 px-3 py-4 backdrop-blur-xl sm:px-6 sm:py-6"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="SUNSET-06 现实传感透镜"
-      onClick={handleClose}
+      className="fixed inset-0 z-[90] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-3 py-4 sm:px-6 sm:py-6"
     >
+      <button
+        type="button"
+        aria-label="关闭传感透镜"
+        tabIndex={-1}
+        onClick={handleClose}
+        className="fixed inset-0 cursor-default bg-[#03060e]/82 backdrop-blur-xl"
+      />
       <input
         ref={fileInputRef}
         type="file"
@@ -617,10 +623,7 @@ function SensoryLensContent({
         onChange={handleFileChange}
       />
 
-      <div
-        className="animate-fade-up studio-scroll relative max-h-[92dvh] w-full max-w-[1060px] overflow-y-auto rounded-[22px] border border-[#f2c28b]/18 bg-[#050914]/78 p-4 shadow-[0_32px_120px_-24px_rgba(0,0,0,0.94),inset_0_1px_0_rgba(255,244,226,0.08)] backdrop-blur-2xl sm:p-6"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <div className="animate-fade-up studio-scroll relative z-10 max-h-[92dvh] w-full max-w-[1060px] overflow-y-auto rounded-[22px] border border-[#f2c28b]/18 bg-[#050914]/78 p-4 shadow-[0_32px_120px_-24px_rgba(0,0,0,0.94),inset_0_1px_0_rgba(255,244,226,0.08)] backdrop-blur-2xl sm:p-6">
         {/* Editorial Masthead */}
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -1119,16 +1122,15 @@ function SensoryLensContent({
 
         {/* Subtle Editorial Toast */}
         {toastMessage && (
-          <div
-            role="status"
+          <output
             aria-live="polite"
             className="animate-fade-up pointer-events-none fixed right-6 bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-[95] rounded-full border border-[#f2c28b]/45 bg-[#050914]/92 px-4 py-2 font-serif text-[12.5px] tracking-[0.04em] text-[#ffe2bd] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
           >
             {toastMessage}
-          </div>
+          </output>
         )}
       </div>
-    </div>
+    </dialog>
   )
 }
 

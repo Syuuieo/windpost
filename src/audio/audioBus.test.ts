@@ -11,9 +11,9 @@ function createMockAudioContext(initialState: AudioContextState = 'running') {
     destination = {}
     createGain() {
       const node = {
-        gain: { value: 1, setTargetAtTime: vi.fn() },
-        connect: vi.fn(),
-        disconnect: vi.fn(),
+        gain: { value: 1, setTargetAtTime: vi.fn<(...args: unknown[]) => void>() },
+        connect: vi.fn<(...args: unknown[]) => void>(),
+        disconnect: vi.fn<() => void>(),
       }
       createdGains.push(node)
       return node
@@ -39,7 +39,7 @@ describe('audioContext & audioBus', () => {
 
   it('recreates AudioContext when previous context is closed', () => {
     const MockCtx = createMockAudioContext('running')
-    vi.stubGlobal('window', { AudioContext: MockCtx, addEventListener: vi.fn() })
+    vi.stubGlobal('window', { AudioContext: MockCtx, addEventListener: vi.fn<(...args: unknown[]) => void>() })
 
     const first = getSharedAudioContext()
     expect(first).not.toBeNull()
@@ -53,7 +53,7 @@ describe('audioContext & audioBus', () => {
 
   it('routes 4 bus channels and creates finite noise buffers', () => {
     const MockCtx = createMockAudioContext('running')
-    vi.stubGlobal('window', { AudioContext: MockCtx, addEventListener: vi.fn() })
+    vi.stubGlobal('window', { AudioContext: MockCtx, addEventListener: vi.fn<(...args: unknown[]) => void>() })
 
     const master = audioBus.getBusNode('master')
     const ambience = audioBus.getBusNode('ambience')
@@ -71,5 +71,24 @@ describe('audioContext & audioBus', () => {
       expect(data.length).toBe(4800)
       expect(data.every(Number.isFinite)).toBe(true)
     }
+  })
+
+  it('returns bounded bus volumes and applies mute attenuation cleanly', () => {
+    const MockCtx = createMockAudioContext('running')
+    vi.stubGlobal('window', { AudioContext: MockCtx, addEventListener: vi.fn<(...args: unknown[]) => void>() })
+
+    const vols = audioBus.getVolumes()
+    expect(vols.master).toBeGreaterThanOrEqual(0)
+    expect(vols.master).toBeLessThanOrEqual(1)
+
+    const master = audioBus.getBusNode('master') as unknown as {
+      gain: { setTargetAtTime: ReturnType<typeof vi.fn<(...args: unknown[]) => void>> }
+    }
+    audioBus.setBusMuted(true)
+    const calls = master.gain.setTargetAtTime.mock.calls
+    expect(calls[calls.length - 1][0]).toBeCloseTo(0.0001, 4)
+
+    audioBus.setBusMuted(false)
+    expect(calls[calls.length - 1][0]).toBeGreaterThan(0.01)
   })
 })

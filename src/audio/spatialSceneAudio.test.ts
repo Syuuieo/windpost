@@ -55,4 +55,18 @@ describe('SPATIAL_SOURCES', () => {
     expect(SPATIAL_SOURCES.kyoto?.some((source) => source.kind === 'water')).toBe(true)
     expect(SPATIAL_SOURCES.kyoto?.some((source) => source.kind === 'bell')).toBe(true)
   })
+
+  it('clamps spatialPan within [-1, 1] and handles invalid inputs safely', () => {
+    expect(spatialPan(Number.NaN, 0, 0)).toBe(0)
+    expect(spatialPan(100, 0, 0)).toBeGreaterThanOrEqual(-1)
+    expect(spatialPan(100, 0, 0)).toBeLessThanOrEqual(1)
+    expect(spatialPan(-100, 0, 0)).toBeGreaterThanOrEqual(-1)
+    expect(spatialPan(-100, 0, 0)).toBeLessThanOrEqual(1)
+  })
+
+  it('gives zero distanceGain beyond radius or at negative radius', () => {
+    expect(distanceGain(12, 10)).toBe(0)
+    expect(distanceGain(5, -2)).toBe(0)
+    expect(distanceGain(0, 5)).toBe(1)
+  })
 })

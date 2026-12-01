@@ -72,6 +72,7 @@ function ToggleRow({
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/12 bg-white/[0.03] px-3.5 py-3 text-left transition hover:border-signal/40"
@@ -149,16 +150,20 @@ export function SettingsDrawer({
   const earned = badges.filter((badge) => badge.done).length
 
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-[#04070f]/74 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:items-center sm:pb-0"
-      role="dialog"
+    <dialog
+      open
       aria-modal="true"
       aria-label="设置与关于"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) handleClose()
-      }}
+      className="fixed inset-0 z-[90] m-0 flex h-dvh max-h-none w-screen max-w-none items-end justify-center border-0 bg-transparent p-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:pb-0"
     >
-      <div className="cinema-surface no-scrollbar max-h-[calc(100dvh-2.5rem)] w-full max-w-[560px] overflow-y-auto rounded-[26px] p-5 sm:p-6">
+      <button
+        type="button"
+        aria-label="关闭设置"
+        tabIndex={-1}
+        onClick={handleClose}
+        className="fixed inset-0 cursor-default bg-[#04070f]/74 backdrop-blur-md"
+      />
+      <div className="cinema-surface no-scrollbar relative z-10 max-h-[calc(100dvh-2.5rem)] w-full max-w-[560px] overflow-y-auto rounded-[26px] p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="hud-label text-signal/75">SETTINGS · 风信</div>
@@ -405,6 +410,6 @@ export function SettingsDrawer({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
