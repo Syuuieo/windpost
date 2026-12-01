@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react'
 import * as THREE from 'three'
+import { getSettings } from '../services/settings'
 import { WORLD_SCENES } from '../worlds/scenes'
 
 export interface GlobeBeacon {
@@ -1068,7 +1069,12 @@ function makeCutawayWedgeGeometry(plane: 'xy' | 'yz' | 'xz', radius: number): TH
   return geometry
 }
 
-function disposeObject(root: THREE.Object3D) {
+function disposeObject(root: THREE.Object3D, skipTextures?: Set<THREE.Texture>) {
+  const disposeTex = (tex?: THREE.Texture | null) => {
+    if (tex && !skipTextures?.has(tex)) {
+      tex.dispose()
+    }
+  }
   root.traverse((object) => {
     if (object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points) {
       object.geometry?.dispose()
@@ -1077,11 +1083,11 @@ function disposeObject(root: THREE.Object3D) {
       materials.forEach((item) => {
         if (!item) return
         const record = item as THREE.Material & { map?: THREE.Texture | null }
-        record.map?.dispose()
+        disposeTex(record.map)
         item.dispose()
       })
     } else if (object instanceof THREE.Sprite) {
-      object.material.map?.dispose()
+      disposeTex(object.material.map)
       object.material.dispose()
     }
   })
@@ -1187,6 +1193,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       focus: (id: string) => boolean
       pulse: () => void
       focusCutaway: () => void
+      updateBeacons: (nextBeacons: GlobeBeacon[]) => void
     } | null>(null)
     const [webglFailed, setWebglFailed] = useState(false)
 
@@ -1214,6 +1221,11 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       [beacons],
     )
 
+    useEffect(() => {
+      apiRef.current?.updateBeacons(beacons)
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [beaconKey])
+
     useImperativeHandle(
       ref,
       () => ({
@@ -1229,8 +1241,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
 
     useEffect(() => {
       const host = hostRef.current
-      if (!host || beaconKey === '__none__') return
-      const activeBeacons = beaconsRef.current
+      if (!host) return
+      let activeBeacons = beaconsRef.current
 
       let renderer: THREE.WebGLRenderer
       try {
@@ -1243,7 +1255,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
 
       const scene = new THREE.Scene()
       const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60)
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      const dprCap = getSettings().quality === 'lite' ? 1 : 2
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap))
       renderer.outputColorSpace = THREE.SRGBColorSpace
       renderer.setClearColor(0x000000, 0)
       renderer.domElement.style.position = 'absolute'
@@ -1565,154 +1578,171 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       const starField = new THREE.Points(starGeometry, starMaterial)
       scene.add(starField)
 
+      const markerGroup = new THREE.Group()
+      globe.add(markerGroup)
+      const sharedTextures = new Set<THREE.Texture>([glowTexture])
       const markers: MarkerApi[] = []
       const hitMeshes: THREE.Mesh[] = []
-
-      activeBeacons.forEach((beacon, index) => {
-        const position = latLonToVector(beacon.lat, beacon.lon, GLOBE_RADIUS * 1.004)
-        const localDir = position.clone().normalize()
-        const group = new THREE.Group()
-        group.position.copy(position)
-        group.lookAt(position.clone().multiplyScalar(2))
-        globe.add(group)
-
-        const featured = Boolean(beacon.featured)
-        const accentHex = beacon.accent
-          ? Number.parseInt(beacon.accent.replace('#', ''), 16)
-          : beacon.heat > 260
-            ? 0xffb36b
-            : beacon.origin === 'cloud'
-              ? 0x9ad0ff
-              : 0xf2c28b
-        const hotColor = Number.isFinite(accentHex) ? accentHex : 0xf2c28b
-        const halo = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: glowTexture,
-            color: hotColor,
-            transparent: true,
-            opacity: featured ? 0.48 : 0.24,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        )
-        halo.scale.setScalar(featured ? 0.16 : 0.1)
-        group.add(halo)
-
-        const core = new THREE.Mesh(
-          new THREE.SphereGeometry(featured ? 0.017 : 0.011, 10, 10),
-          new THREE.MeshBasicMaterial({ color: 0xfff6e8, transparent: true, opacity: featured ? 0.98 : 0.85 }),
-        )
-        core.position.z = 0.002
-        group.add(core)
-
-        const { root: beaconPin, orbitalRing } = buildBeaconPin(beacon.label, hotColor, featured)
-        group.add(beaconPin)
-
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(featured ? 0.048 : 0.032, featured ? 0.06 : 0.04, 40),
-          new THREE.MeshBasicMaterial({
-            color: hotColor,
-            transparent: true,
-            opacity: featured ? 0.68 : 0.36,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        )
-        ring.position.z = 0.001
-        group.add(ring)
-
-        const hit = new THREE.Mesh(
-          new THREE.SphereGeometry(featured ? 0.23 : 0.18, 12, 12),
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-        )
-        hit.position.z = 0.1
-        hit.userData.beaconId = beacon.id
-        group.add(hit)
-        hitMeshes.push(hit)
-
-        const labelMaterial = new THREE.SpriteMaterial({
-          map: makeLabelTexture(
-            beacon.label,
-            featured ? 'rgba(255, 248, 232, 0.98)' : 'rgba(224, 236, 255, 0.92)',
-            featured,
-          ),
-          transparent: true,
-          opacity: featured ? 0.94 : 0.82,
-          depthWrite: false,
-        })
-        const label = new THREE.Sprite(labelMaterial)
-        label.scale.set(featured ? 0.42 : 0.34, featured ? 0.105 : 0.085, 1)
-        const [lx, ly, lz] = labelOffsetFor(beacon.label)
-        label.position.set(lx, ly, lz)
-        group.add(label)
-
-        markers.push({
-          beacon,
-          group,
-          pin: beaconPin,
-          orbitalRing,
-          localDir,
-          hit,
-          halo,
-          ring,
-          label,
-          labelMaterial,
-          phase: (index / Math.max(1, activeBeacons.length)) * Math.PI * 2,
-          hoverScale: 1,
-        })
-      })
-
       let arcLine: THREE.LineSegments | null = null
       let arcMaterial: THREE.ShaderMaterial | null = null
-      if (activeBeacons.length > 1) {
-        const positions: number[] = []
-        const progresses: number[] = []
-        const offsets: number[] = []
-        const maxArcs = Math.min(10, activeBeacons.length * 2)
-        for (let i = 0; i < maxArcs; i += 1) {
-          const a = activeBeacons[i % activeBeacons.length]
-          const b = activeBeacons[(i * 3 + 4 + (i % 4)) % activeBeacons.length]
-          if (a.id === b.id) continue
-          const start = latLonToVector(a.lat, a.lon, GLOBE_RADIUS * 1.012)
-          const end = latLonToVector(b.lat, b.lon, GLOBE_RADIUS * 1.012)
-          const distance = start.distanceTo(end)
-          const mid = start.clone().add(end).multiplyScalar(0.5).normalize().multiplyScalar(GLOBE_RADIUS * (1.14 + distance * 0.14))
-          const curve = new THREE.QuadraticBezierCurve3(start, mid, end)
-          const points = curve.getPoints(56)
-          const offset = (i * 0.137) % 1
-          for (let j = 0; j < points.length - 1; j += 1) {
-            const p1 = points[j]
-            const p2 = points[j + 1]
-            positions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z)
-            const t1 = j / (points.length - 1)
-            const t2 = (j + 1) / (points.length - 1)
-            progresses.push(t1, t2)
-            offsets.push(offset, offset)
-          }
+
+      const updateBeacons = (nextBeacons: GlobeBeacon[]) => {
+        while (markerGroup.children.length > 0) {
+          const child = markerGroup.children[0]
+          markerGroup.remove(child)
+          disposeObject(child, sharedTextures)
         }
-        if (positions.length) {
-          const geometry = new THREE.BufferGeometry()
-          geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-          geometry.setAttribute('aProgress', new THREE.Float32BufferAttribute(progresses, 1))
-          geometry.setAttribute('aOffset', new THREE.Float32BufferAttribute(offsets, 1))
-          arcMaterial = new THREE.ShaderMaterial({
-            uniforms: {
-              uTime: { value: 0 },
-              uBoost: { value: 0 },
-              uColorA: { value: new THREE.Color(0xf2c28b) },
-              uColorB: { value: new THREE.Color(0x8ab8ff) },
-            },
-            vertexShader: ARC_VERTEX,
-            fragmentShader: ARC_FRAGMENT,
+        markers.length = 0
+        hitMeshes.length = 0
+        arcLine = null
+        arcMaterial = null
+        activeBeacons = nextBeacons
+
+        activeBeacons.forEach((beacon, index) => {
+          const position = latLonToVector(beacon.lat, beacon.lon, GLOBE_RADIUS * 1.004)
+          const localDir = position.clone().normalize()
+          const group = new THREE.Group()
+          group.position.copy(position)
+          group.lookAt(position.clone().multiplyScalar(2))
+          markerGroup.add(group)
+
+          const featured = Boolean(beacon.featured)
+          const accentHex = beacon.accent
+            ? Number.parseInt(beacon.accent.replace('#', ''), 16)
+            : beacon.heat > 260
+              ? 0xffb36b
+              : beacon.origin === 'cloud'
+                ? 0x9ad0ff
+                : 0xf2c28b
+          const hotColor = Number.isFinite(accentHex) ? accentHex : 0xf2c28b
+          const halo = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowTexture,
+              color: hotColor,
+              transparent: true,
+              opacity: featured ? 0.48 : 0.24,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          )
+          halo.scale.setScalar(featured ? 0.16 : 0.1)
+          group.add(halo)
+
+          const core = new THREE.Mesh(
+            new THREE.SphereGeometry(featured ? 0.017 : 0.011, 10, 10),
+            new THREE.MeshBasicMaterial({ color: 0xfff6e8, transparent: true, opacity: featured ? 0.98 : 0.85 }),
+          )
+          core.position.z = 0.002
+          group.add(core)
+
+          const { root: beaconPin, orbitalRing } = buildBeaconPin(beacon.label, hotColor, featured)
+          group.add(beaconPin)
+
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(featured ? 0.048 : 0.032, featured ? 0.06 : 0.04, 40),
+            new THREE.MeshBasicMaterial({
+              color: hotColor,
+              transparent: true,
+              opacity: featured ? 0.68 : 0.36,
+              side: THREE.DoubleSide,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          )
+          ring.position.z = 0.001
+          group.add(ring)
+
+          const hit = new THREE.Mesh(
+            new THREE.SphereGeometry(featured ? 0.23 : 0.18, 12, 12),
+            new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+          )
+          hit.position.z = 0.1
+          hit.userData.beaconId = beacon.id
+          group.add(hit)
+          hitMeshes.push(hit)
+
+          const labelMaterial = new THREE.SpriteMaterial({
+            map: makeLabelTexture(
+              beacon.label,
+              featured ? 'rgba(255, 248, 232, 0.98)' : 'rgba(224, 236, 255, 0.92)',
+              featured,
+            ),
             transparent: true,
-            blending: THREE.AdditiveBlending,
+            opacity: featured ? 0.94 : 0.82,
             depthWrite: false,
           })
-          arcLine = new THREE.LineSegments(geometry, arcMaterial)
-          globe.add(arcLine)
+          const label = new THREE.Sprite(labelMaterial)
+          label.scale.set(featured ? 0.42 : 0.34, featured ? 0.105 : 0.085, 1)
+          const [lx, ly, lz] = labelOffsetFor(beacon.label)
+          label.position.set(lx, ly, lz)
+          group.add(label)
+
+          markers.push({
+            beacon,
+            group,
+            pin: beaconPin,
+            orbitalRing,
+            localDir,
+            hit,
+            halo,
+            ring,
+            label,
+            labelMaterial,
+            phase: (index / Math.max(1, activeBeacons.length)) * Math.PI * 2,
+            hoverScale: 1,
+          })
+        })
+
+        if (activeBeacons.length > 1) {
+          const positions: number[] = []
+          const progresses: number[] = []
+          const offsets: number[] = []
+          const maxArcs = Math.min(10, activeBeacons.length * 2)
+          for (let i = 0; i < maxArcs; i += 1) {
+            const a = activeBeacons[i % activeBeacons.length]
+            const b = activeBeacons[(i * 3 + 4 + (i % 4)) % activeBeacons.length]
+            if (a.id === b.id) continue
+            const start = latLonToVector(a.lat, a.lon, GLOBE_RADIUS * 1.012)
+            const end = latLonToVector(b.lat, b.lon, GLOBE_RADIUS * 1.012)
+            const distance = start.distanceTo(end)
+            const mid = start.clone().add(end).multiplyScalar(0.5).normalize().multiplyScalar(GLOBE_RADIUS * (1.14 + distance * 0.14))
+            const curve = new THREE.QuadraticBezierCurve3(start, mid, end)
+            const points = curve.getPoints(56)
+            const offset = (i * 0.137) % 1
+            for (let j = 0; j < points.length - 1; j += 1) {
+              const p1 = points[j]
+              const p2 = points[j + 1]
+              positions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z)
+              const t1 = j / (points.length - 1)
+              const t2 = (j + 1) / (points.length - 1)
+              progresses.push(t1, t2)
+              offsets.push(offset, offset)
+            }
+          }
+          if (positions.length) {
+            const geometry = new THREE.BufferGeometry()
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+            geometry.setAttribute('aProgress', new THREE.Float32BufferAttribute(progresses, 1))
+            geometry.setAttribute('aOffset', new THREE.Float32BufferAttribute(offsets, 1))
+            arcMaterial = new THREE.ShaderMaterial({
+              uniforms: {
+                uTime: { value: 0 },
+                uBoost: { value: 0 },
+                uColorA: { value: new THREE.Color(0xf2c28b) },
+                uColorB: { value: new THREE.Color(0x8ab8ff) },
+              },
+              vertexShader: ARC_VERTEX,
+              fragmentShader: ARC_FRAGMENT,
+              transparent: true,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+            arcLine = new THREE.LineSegments(geometry, arcMaterial)
+            markerGroup.add(arcLine)
+          }
         }
       }
+      updateBeacons(activeBeacons)
 
       let baseZ = 4.75
       let zoom = 1
@@ -1767,7 +1797,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         pulseQueued = true
       }
 
-      apiRef.current = { focus, pulse, focusCutaway }
+      apiRef.current = { focus, pulse, focusCutaway, updateBeacons }
 
       const onPointerDown = (event: PointerEvent) => {
         activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
@@ -2036,11 +2066,25 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
 
         renderer.render(scene, camera)
       }
-      renderer.setAnimationLoop(renderLoop)
+      const onVisibilityChange = () => {
+        if (disposed) return
+        if (document.hidden) {
+          renderer.setAnimationLoop(null)
+        } else {
+          timer.reset()
+          renderer.setAnimationLoop(renderLoop)
+        }
+      }
+      document.addEventListener('visibilitychange', onVisibilityChange)
+      if (!document.hidden) {
+        renderer.setAnimationLoop(renderLoop)
+      }
 
       return () => {
         disposed = true
+        document.removeEventListener('visibilitychange', onVisibilityChange)
         renderer.setAnimationLoop(null)
+        timer.dispose()
         resizeObserver.disconnect()
         renderer.domElement.removeEventListener('pointerdown', onPointerDown)
         renderer.domElement.removeEventListener('pointermove', onPointerMove)
@@ -2062,8 +2106,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         renderer.forceContextLoss()
         if (renderer.domElement.parentElement === host) host.removeChild(renderer.domElement)
       }
-      // Rebuild marker geometry only when beacon identity, heat or origin changes.
-    }, [beaconKey])
+    }, [])
 
     return (
       <div className={`relative ${className ?? ''}`}>

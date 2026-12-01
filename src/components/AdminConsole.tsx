@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AdminApiError,
   adminDeleteEcho,
@@ -62,6 +62,7 @@ export function AdminConsole({ onExit }: AdminConsoleProps) {
   const [confirmDeleteVision, setConfirmDeleteVision] = useState<string | null>(null)
   const [confirmDeleteEcho, setConfirmDeleteEcho] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
+  const requestSeqRef = useRef(0)
 
   const loadData = useCallback(
     async (
@@ -70,16 +71,20 @@ export function AdminConsole({ onExit }: AdminConsoleProps) {
       vis: 'all' | VisionVisibility,
       q: string,
     ) => {
+      const seq = ++requestSeqRef.current
       if (targetMode === 'local') {
         setOverview(loadLocalAdminOverview({ visibility: vis, q }))
+        setLoadingList(false)
         return
       }
       setLoadingList(true)
       try {
         const next = await fetchAdminOverview(token, { visibility: vis, q })
+        if (seq !== requestSeqRef.current) return
         setOverview(next)
         setAuthStatus(null)
       } catch (error) {
+        if (seq !== requestSeqRef.current) return
         if (error instanceof AdminApiError) {
           if (error.kind === 'unauthorized' || error.kind === 'unconfigured') {
             clearAdminSessionToken()
@@ -91,7 +96,9 @@ export function AdminConsole({ onExit }: AdminConsoleProps) {
           }
         }
       } finally {
-        setLoadingList(false)
+        if (seq === requestSeqRef.current) {
+          setLoadingList(false)
+        }
       }
     },
     [],

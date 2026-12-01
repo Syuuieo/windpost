@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hasOpenModal, pushModal, removeModal, resetModalStackForTest } from './modalStack'
+
+type Listener = (event: {
+  key: string
+  preventDefault: () => void
+  stopPropagation: () => void
+  stopImmediatePropagation: () => void
+}) => void
+
+function createWindowStub() {
+  const listeners = new Map<string, Set<Listener>>()
+  return {
+    addEventListener(type: string, fn: Listener) {
+      let set = listeners.get(type)
+      if (!set) {
+        set = new Set()
+        listeners.set(type, set)
+      }
+      set.add(fn)
+    },
+    removeEventListener(type: string, fn: Listener) {
+      listeners.get(type)?.delete(fn)
+    },
+    dispatchKey(key: string) {
+      const event = {
+        key,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+        stopImmediatePropagation: vi.fn(),
+      }
+      for (const fn of [...(listeners.get('keydown') ?? [])]) {
+        fn(event)
+      }
+      return event
+    },
+  }
+}
+
+describe('modalStack', () => {
+  let windowStub: ReturnType<typeof createWindowStub>
+  const originalWindow = globalThis.window
+
+  beforeEach(() => {
+    windowStub = createWindowStub()
+    Object.defineProperty(globalThis, 'window', {
+      value: windowStub,
+      configurable: true,
+      writable: true,
+    })
+  })
+
+  afterEach(() => {
+    resetModalStackForTest()
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window
+    } else {
+      Object.defineProperty(globalThis, 'window', {
+        value: originalWindow,
+        configurable: true,
+        writable: true,
+      })
+    }
+  })
+
+  it('closes the topmost modal first (LIFO) on Escape', () => {
+    const order: string[] = []
+    const popA = pushModal('modal-a', () => order.push('a'))
+    const popB = pushModal('modal-b', () => order.push('b'))
+
+    expect(hasOpenModal()).toBe(true)
+
+    const ev1 = windowStub.dispatchKey('Escape')
+    expect(order).toEqual(['b'])
+    expect(ev1.preventDefault).toHaveBeenCalledTimes(1)
+
+    popB()
+    windowStub.dispatchKey('Escape')
+    expect(order).toEqual(['b', 'a'])
+
+    popA()
+    expect(hasOpenModal()).toBe(false)
+  })
+
+  it('removes a modal cleanly via removeModal and ignores non-Escape keys', () => {
+    const onClose = vi.fn()
+    pushModal('drawer', onClose)
+
+    windowStub.dispatchKey('Enter')
+    expect(onClose).not.toHaveBeenCalled()
+
+    removeModal('drawer')
+    expect(hasOpenModal()).toBe(false)
+
+    windowStub.dispatchKey('Escape')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})

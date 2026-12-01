@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AmbientMixer } from '../audio/ambientMixer'
+import { useVoiceRecorder } from '../hooks/useVoiceRecorder'
 import {
   AMBIENCE_OPTIONS,
   PARTICLE_OPTIONS,
@@ -152,16 +153,23 @@ export function PostVisionStudio({
       : firstPreset.focus,
   )
 
-  const [voice, setVoice] = useState<string | null>(null)
-  const [voiceSeconds, setVoiceSeconds] = useState(0)
-  const [recording, setRecording] = useState(false)
-  const [recordSeconds, setRecordSeconds] = useState(10)
-  const [recordError, setRecordError] = useState<string | null>(null)
-  const recorderRef = useRef<{
-    recorder: MediaRecorder
-    stream: MediaStream
-    interval: number
-  } | null>(null)
+  const {
+    voice,
+    voiceSeconds,
+    recording,
+    recordSeconds,
+    recordError,
+    startRecording,
+    stopRecording,
+    removeVoice: clearVoice,
+  } = useVoiceRecorder({
+    maxSeconds: 10,
+    onRecorded: (url) => {
+      if (soundOn && !muted) void mixer.playVoice(url)
+    },
+    onStopVoice: () => mixer.stopVoice(),
+    onToast: (message) => showToast(message),
+  })
 
   const [volume, setVolume] = useState(0.62)
   const [soundOn, setSoundOn] = useState(false)
@@ -241,19 +249,6 @@ export function PostVisionStudio({
     return () => {
       mixer.dispose()
       if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
-      const active = recorderRef.current
-      if (active) {
-        active.recorder.onstop = null
-        active.recorder.ondataavailable = null
-        try {
-          if (active.recorder.state !== 'inactive') active.recorder.stop()
-        } catch {
-          /* ignore */
-        }
-        active.stream.getTracks().forEach((track) => track.stop())
-        window.clearInterval(active.interval)
-        recorderRef.current = null
-      }
     }
   }, [mixer])
 
@@ -383,6 +378,7 @@ export function PostVisionStudio({
   })
 
   useEffect(() => {
+    if (mailboxTab !== 'compose') return
     const onPaste = (event: ClipboardEvent) => {
       const items = event.clipboardData?.items
       if (!items) return
@@ -399,96 +395,10 @@ export function PostVisionStudio({
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [])
-
-  const stopRecording = () => {
-    const active = recorderRef.current
-    if (!active) return
-    window.clearInterval(active.interval)
-    try {
-      if (active.recorder.state !== 'inactive') active.recorder.stop()
-    } catch {
-      /* ignore */
-    }
-  }
-
-  const startRecording = async () => {
-    if (recording) return
-    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      const message = '当前浏览器不支持现场录音，其他功能不受影响'
-      setRecordError(message)
-      showToast(message)
-      return
-    }
-    setRecordError(null)
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-      const mimeType = candidates.find((item) => MediaRecorder.isTypeSupported(item))
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
-      const chunks: Blob[] = []
-      const startedAt = performance.now()
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunks.push(event.data)
-      }
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop())
-        const active = recorderRef.current
-        if (active) window.clearInterval(active.interval)
-        recorderRef.current = null
-        setRecording(false)
-        setRecordSeconds(10)
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
-        if (!blob.size) {
-          setRecordError('没有捕捉到声音，其他功能不受影响')
-          return
-        }
-        const reader = new FileReader()
-        reader.onload = () => {
-          const url = String(reader.result ?? '')
-          if (!url) return
-          setVoice(url)
-          setVoiceSeconds(Math.min(10, (performance.now() - startedAt) / 1000))
-          if (soundOn && !muted) void mixer.playVoice(url)
-          showToast('10 秒现场原声已录好')
-        }
-        reader.readAsDataURL(blob)
-      }
-      recorder.start()
-      setRecording(true)
-      setRecordSeconds(10)
-      const interval = window.setInterval(() => {
-        const remaining = Math.max(0, 10 - Math.floor((performance.now() - startedAt) / 1000))
-        setRecordSeconds(remaining)
-        if (remaining <= 0) {
-          window.clearInterval(interval)
-          const active = recorderRef.current
-          if (active) {
-            try {
-              if (active.recorder.state !== 'inactive') active.recorder.stop()
-            } catch {
-              /* ignore */
-            }
-          }
-        }
-      }, 200)
-      recorderRef.current = { recorder, stream, interval }
-    } catch (error) {
-      const denied =
-        error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')
-      const message = denied
-        ? '未获得麦克风权限，已跳过录音'
-        : '无法启动麦克风，已跳过录音'
-      setRecordError(message)
-      showToast(message)
-    }
-  }
+  }, [mailboxTab])
 
   const removeVoice = () => {
-    mixer.stopVoice()
-    setVoice(null)
-    setVoiceSeconds(0)
+    clearVoice()
     showToast('现场原声已移除')
   }
 

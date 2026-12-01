@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { setGlobalAudioMuted } from './audio/audioContext'
 import { Soundscape } from './audio/soundscape'
 import { voicePlayer } from './audio/voicePlayer'
@@ -14,7 +14,15 @@ import {
   useSettings,
 } from './services/settings'
 import type { ModuleId, Phase } from './types/sensor'
-import { parseModuleFromHash, syncModuleHash, isAdminHash, isLegacyDioramaHash } from './utils/hashRoute'
+import {
+  isAdminHash,
+  isLegacyDioramaHash,
+  parseModuleFromHash,
+  parseWorldFromHash,
+  syncModuleHash,
+  syncWorldHash,
+} from './utils/hashRoute'
+import { hasOpenModal } from './utils/modalStack'
 import {
   getCityWhisper,
   loadStoryRelay,
@@ -77,6 +85,14 @@ function makeAlbumPreview(): PendingDiorama {
 
 function readInitialDiorama(): PendingDiorama | null {
   if (typeof window === 'undefined' || readSignalCode()) return null
+  const worldId = parseWorldFromHash(window.location.hash)
+  if (worldId) {
+    return {
+      sceneId: worldId,
+      autoWalkMode: true,
+      nonce: 1,
+    }
+  }
   return isLegacyDioramaHash(window.location.hash) ? makeAlbumPreview() : null
 }
 
@@ -199,7 +215,7 @@ export default function App() {
       setNavHistory((history) => [...history, module].slice(-8))
     }
     setModule('radio')
-    syncModuleHash('radio', false)
+    syncWorldHash(diveState.sceneId, false)
   }, [diveState, module])
 
   const handleDiveDone = useCallback(() => {
@@ -278,12 +294,15 @@ export default function App() {
     return () => query.removeEventListener('change', onChange)
   }, [])
 
+  const lastHashRef = useRef<string>(typeof window !== 'undefined' ? window.location.hash : '')
+
   useEffect(() => {
     if (signalCode || adminMode) return
     if (isLegacyDioramaHash(window.location.hash)) {
       syncModuleHash('radio', true)
       return
     }
+    if (parseWorldFromHash(window.location.hash)) return
     if (!parseModuleFromHash(window.location.hash)) {
       syncModuleHash(module, true)
     }
@@ -292,12 +311,15 @@ export default function App() {
   useEffect(() => {
     if (signalCode) return
     const onHashOrPop = () => {
-      if (isAdminHash(window.location.hash)) {
+      const currentHash = window.location.hash
+      if (currentHash === lastHashRef.current) return
+      lastHashRef.current = currentHash
+      if (isAdminHash(currentHash)) {
         setAdminMode(true)
         return
       }
       if (adminMode) setAdminMode(false)
-      if (isLegacyDioramaHash(window.location.hash)) {
+      if (isLegacyDioramaHash(currentHash)) {
         setRadioFocusCode(null)
         setRadioAutoOpen(false)
         setPendingDiorama(makeAlbumPreview())
@@ -305,12 +327,27 @@ export default function App() {
         syncModuleHash('radio', true)
         return
       }
-      const parsed = parseModuleFromHash(window.location.hash)
-      if (parsed && parsed !== module) {
+      const worldId = parseWorldFromHash(currentHash)
+      if (worldId) {
         setRadioFocusCode(null)
         setRadioAutoOpen(false)
-        setNavHistory((prev) => (prev[prev.length - 1] === parsed ? prev.slice(0, -1) : prev))
-        setModule(parsed)
+        setPendingDiorama({
+          sceneId: worldId,
+          autoWalkMode: true,
+          nonce: Date.now(),
+        })
+        setModule('radio')
+        return
+      }
+      const parsed = parseModuleFromHash(currentHash)
+      if (parsed) {
+        if (pendingDiorama) setPendingDiorama(null)
+        if (parsed !== module) {
+          setRadioFocusCode(null)
+          setRadioAutoOpen(false)
+          setNavHistory((prev) => (prev[prev.length - 1] === parsed ? prev.slice(0, -1) : prev))
+          setModule(parsed)
+        }
       }
     }
     window.addEventListener('hashchange', onHashOrPop)
@@ -319,12 +356,12 @@ export default function App() {
       window.removeEventListener('hashchange', onHashOrPop)
       window.removeEventListener('popstate', onHashOrPop)
     }
-  }, [module, signalCode, adminMode])
+  }, [module, signalCode, adminMode, pendingDiorama])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'KeyH' || event.metaKey || event.ctrlKey || event.altKey) return
-      if (settingsOpen || adminMode || lensOpen || Boolean(signalCode)) return
+      if (settingsOpen || adminMode || lensOpen || Boolean(signalCode) || hasOpenModal()) return
       const target = event.target as HTMLElement | null
       if (target) {
         const tag = target.tagName
@@ -449,8 +486,8 @@ export default function App() {
   }
 
   const exitAdmin = () => {
+    syncModuleHash(module, true)
     setAdminMode(false)
-    syncModuleHash(module, false)
   }
 
   if (adminMode) {

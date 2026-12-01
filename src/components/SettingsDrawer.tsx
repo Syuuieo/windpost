@@ -4,6 +4,7 @@ import { clearAlbum, getAlbumCount } from '../services/albumStorage'
 import { milestones, useJourney } from '../services/journey'
 import type { QualityTier, VisionSettings } from '../services/settings'
 import { localSignalCount } from '../services/localVisionStats'
+import { pushModal } from '../utils/modalStack'
 import type { StoryRelayState } from '../utils/storyRelay'
 
 interface SettingsDrawerProps {
@@ -133,15 +134,11 @@ export function SettingsDrawer({
   useEffect(() => {
     if (!open) return
     closeRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setClearArmed(false)
-        setClearedNote(null)
-        onCloseRef.current()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return pushModal('settings-drawer', () => {
+      setClearArmed(false)
+      setClearedNote(null)
+      onCloseRef.current()
+    })
   }, [open])
 
   if (!open) return null

@@ -13,6 +13,13 @@ function Stick({ label, hint, onChange }: StickProps) {
   const thumbRef = useRef<HTMLDivElement>(null)
   const center = useRef({ x: 0, y: 0 })
   const activeId = useRef<number | null>(null)
+  const onChangeRef = useRef(onChange)
+
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+
+  useEffect(() => () => onChangeRef.current(0, 0), [])
 
   const place = (dx: number, dy: number) => {
     if (thumbRef.current) {

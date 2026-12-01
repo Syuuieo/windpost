@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ModuleId } from '../types/sensor'
-import { formatModuleHash, isAdminHash, isLegacyDioramaHash, parseModuleFromHash } from './hashRoute'
+import {
+  formatModuleHash,
+  formatWorldHash,
+  isAdminHash,
+  isLegacyDioramaHash,
+  parseModuleFromHash,
+  parseWorldFromHash,
+} from './hashRoute'
 
 describe('hashRoute', () => {
   it('parses valid module hashes case-insensitively', () => {
@@ -43,5 +50,15 @@ describe('hashRoute', () => {
     expect(isAdminHash('#/ADMIN')).toBe(true)
     expect(isAdminHash('#/radio')).toBe(false)
     expect(isAdminHash('')).toBe(false)
+  })
+
+  it('parses valid #/world/:sceneId hashes and maps them to radio', () => {
+    expect(parseWorldFromHash('#/world/agra')).toBe('agra')
+    expect(parseWorldFromHash('#/world/KYOTO')).toBe('kyoto')
+    expect(parseWorldFromHash('#/world/unknown')).toBeNull()
+    expect(parseWorldFromHash('#/radio')).toBeNull()
+    expect(parseModuleFromHash('#/world/agra')).toBe('radio')
+    expect(parseModuleFromHash('#/world/unknown')).toBeNull()
+    expect(formatWorldHash('agra')).toBe('#/world/agra')
   })
 })

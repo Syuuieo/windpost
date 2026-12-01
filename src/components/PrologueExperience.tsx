@@ -518,6 +518,10 @@ export function PrologueExperience({
       clearTimers()
       breathDetectorRef.current?.stop()
       breathDetectorRef.current = null
+      if (visorTimerRef.current) {
+        window.clearTimeout(visorTimerRef.current)
+        visorTimerRef.current = null
+      }
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
       if (wishBannerTimerRef.current) window.clearTimeout(wishBannerTimerRef.current)
     }
@@ -2392,17 +2396,25 @@ export function PrologueExperience({
 
   useEffect(() => {
     if (!active || !attenuating) return
+    let cancelled = false
     if (!PROLOGUE_VOICE_AUTOPLAY) {
-      later(() => proceedFromTruthToDescent(), 5200)
-      return
+      later(() => {
+        if (!cancelled) proceedFromTruthToDescent()
+      }, 5200)
+      return () => {
+        cancelled = true
+      }
     }
     void voicePlayer
       .play('truth', 'clear', () => {
-        later(() => proceedFromTruthToDescent(), 900)
+        if (!cancelled) later(() => proceedFromTruthToDescent(), 900)
       })
       .then((ok) => {
-        if (!ok) later(() => proceedFromTruthToDescent(), 6200)
+        if (!cancelled && !ok) later(() => proceedFromTruthToDescent(), 6200)
       })
+    return () => {
+      cancelled = true
+    }
   }, [active, attenuating, later, proceedFromTruthToDescent])
 
   const pureCinemaActive =
