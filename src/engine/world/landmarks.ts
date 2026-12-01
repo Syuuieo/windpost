@@ -314,6 +314,7 @@ export class LandmarksWorld {
   readonly clearZones: ClearZone[] = []
   private readonly shadowSpecs: ShadowSpec[] = []
   private readonly materials: THREE.Material[] = []
+  private readonly textures: THREE.Texture[] = []
 
   private heroFlowerGroup: THREE.Group | null = null
   private heroFlowerBlooms: THREE.Group[] = []
@@ -621,6 +622,7 @@ export class LandmarksWorld {
     })
 
     const leafTex = makeFoliageTexture()
+    this.textures.push(leafTex)
     const quadA = new THREE.PlaneGeometry(0.95, 0.95)
     const quadB = new THREE.PlaneGeometry(0.95, 0.95)
     quadB.rotateY(Math.PI / 2)
@@ -1111,9 +1113,11 @@ export class LandmarksWorld {
     quadA.dispose()
     quadB.dispose()
 
+    const shrubLeafTex = makeFoliageTexture()
+    this.textures.push(shrubLeafTex)
     const shrubMat = makeStylizedMat({
       color: '#ffffff',
-      map: makeFoliageTexture(),
+      map: shrubLeafTex,
       alphaTest: 0.35,
       side: THREE.DoubleSide,
       emissive: '#1d2718',
@@ -1254,6 +1258,7 @@ export class LandmarksWorld {
     }
     const engravingTexture = new THREE.CanvasTexture(engravingCanvas)
     engravingTexture.colorSpace = THREE.SRGBColorSpace
+    this.textures.push(engravingTexture)
     const plaque = new THREE.Mesh(
       new THREE.PlaneGeometry(0.85, 1.05),
       new THREE.MeshBasicMaterial({
@@ -1388,8 +1393,10 @@ export class LandmarksWorld {
     if (this.shadowSpecs.length === 0) return
     const geo = new THREE.PlaneGeometry(1, 1)
     geo.rotateX(-Math.PI / 2)
+    const contactShadowTex = makeContactShadowTexture()
+    this.textures.push(contactShadowTex)
     const material = new THREE.MeshBasicMaterial({
-      map: makeContactShadowTexture(),
+      map: contactShadowTex,
       color: '#0a1207',
       transparent: true,
       opacity: 0.55,
@@ -2207,5 +2214,7 @@ export class LandmarksWorld {
 
   dispose() {
     for (const m of this.materials) m.dispose()
+    for (const t of this.textures) t.dispose()
+    this.textures.length = 0
   }
 }

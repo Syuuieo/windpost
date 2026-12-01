@@ -26,6 +26,7 @@ import {
   disposeDioramaTextures,
   type SkyDomeHandle,
 } from './diorama/materials'
+import { disposePbrCache } from './diorama/pbrMaterials'
 import { DioramaWeatherSystem } from './diorama/weather'
 import { echoAnchorsFor, type EchoTokenEvent, type EchoTokenPayload } from './diorama/echoTokens'
 import {
@@ -215,6 +216,19 @@ export class DioramaWorld {
   private onPlayerPose?: (x: number, z: number, yaw: number, y?: number) => void
   private onEchoToken?: (event: EchoTokenEvent) => void
   private echoGroup: THREE.Group | null = null
+  private echoShared: {
+    cardGeo: THREE.BufferGeometry
+    flapGeo: THREE.BufferGeometry
+    sealGeo: THREE.BufferGeometry
+    sealCoreGeo: THREE.BufferGeometry
+    chimeGeo: THREE.BufferGeometry
+    chimeBellGeo: THREE.BufferGeometry
+    cardMat: THREE.Material
+    flapMat: THREE.Material
+    sealMat: THREE.Material
+    sealCoreMat: THREE.Material
+    chimeMat: THREE.Material
+  } | null = null
   private echoRuntimes: {
     payload: EchoTokenPayload
     group: THREE.Group
@@ -236,6 +250,9 @@ export class DioramaWorld {
   private pmremDebounceTimer: number | null = null
   private readonly currentSunDir = new THREE.Vector3(-0.04, 0.115, -0.99).normalize()
   private readonly tmpSunWorld = new THREE.Vector3()
+  private readonly tmpRegionColor = new THREE.Color()
+  private cachedDomRect: DOMRect | null = null
+  private lastHoverPickAt = 0
 
   private readonly handleContextLost = (event: Event) => {
     event.preventDefault()
@@ -365,7 +382,6 @@ export class DioramaWorld {
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.lowQuality,
       alpha: false,
-      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowQuality ? 1 : 2))
@@ -603,6 +619,7 @@ export class DioramaWorld {
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(w, h, false)
     this.post.resize(w, h, dpr)
+    this.cachedDomRect = this.renderer.domElement.getBoundingClientRect()
   }
 
   private emitModeChange() {
@@ -1192,6 +1209,7 @@ export class DioramaWorld {
     const ctx: DioramaBuilderCtx = {
       group: this.worldGroup,
       textures: this.textures,
+      lowQuality: this.lowQuality,
       getMood: () => this.mood,
       registerInteractive: (mesh, opts) => this.registerInteractive(mesh, opts),
       discoverEncounter: (encounterId) => {
@@ -1306,18 +1324,20 @@ export class DioramaWorld {
     this.echoGroup = group
     this.worldGroup.add(group)
 
-    tokens.slice(0, anchors.length).forEach((payload, index) => {
-      const anchor = anchors[index]
-      const ground = this.walkHeightSampler?.(anchor.x, anchor.z) ?? 0
-      const baseY = ground + 1.35
-      const item = new THREE.Group()
-      item.position.set(anchor.x, baseY, anchor.z)
-      item.rotation.y = 0.35 + index * 0.8
-      item.userData.echoToken = payload.id
-
-      const card = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.36, 0.235),
-        new THREE.MeshStandardMaterial({
+    if (!this.echoShared) {
+      const flapShape = new THREE.Shape()
+      flapShape.moveTo(-0.18, 0.117)
+      flapShape.lineTo(0, -0.012)
+      flapShape.lineTo(0.18, 0.117)
+      flapShape.closePath()
+      this.echoShared = {
+        cardGeo: new THREE.PlaneGeometry(0.36, 0.235),
+        flapGeo: new THREE.ShapeGeometry(flapShape),
+        sealGeo: new THREE.CircleGeometry(0.048, 16),
+        sealCoreGeo: new THREE.CircleGeometry(0.017, 10),
+        chimeGeo: new THREE.CylinderGeometry(0.005, 0.005, 0.1, 5),
+        chimeBellGeo: new THREE.ConeGeometry(0.035, 0.06, 8),
+        cardMat: new THREE.MeshStandardMaterial({
           color: '#f6dfb8',
           emissive: '#d9a05f',
           emissiveIntensity: 0.62,
@@ -1327,54 +1347,45 @@ export class DioramaWorld {
           opacity: 0.94,
           side: THREE.DoubleSide,
         }),
-      )
-      const flapShape = new THREE.Shape()
-      flapShape.moveTo(-0.18, 0.117)
-      flapShape.lineTo(0, -0.012)
-      flapShape.lineTo(0.18, 0.117)
-      flapShape.closePath()
-      const flap = new THREE.Mesh(
-        new THREE.ShapeGeometry(flapShape),
-        new THREE.MeshStandardMaterial({
+        flapMat: new THREE.MeshStandardMaterial({
           color: '#e5c193',
           emissive: '#c98d55',
           emissiveIntensity: 0.32,
           roughness: 0.72,
           side: THREE.DoubleSide,
         }),
-      )
-      flap.position.z = 0.003
-      const seal = new THREE.Mesh(
-        new THREE.CircleGeometry(0.048, 16),
-        new THREE.MeshBasicMaterial({ color: '#b5462f' }),
-      )
-      seal.position.set(0, -0.004, 0.008)
-      const sealCore = new THREE.Mesh(
-        new THREE.CircleGeometry(0.017, 10),
-        new THREE.MeshBasicMaterial({ color: '#f3cc83' }),
-      )
-      sealCore.position.set(0, -0.004, 0.011)
-      const chime = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.005, 0.005, 0.1, 5),
-        new THREE.MeshStandardMaterial({
+        sealMat: new THREE.MeshBasicMaterial({ color: '#b5462f' }),
+        sealCoreMat: new THREE.MeshBasicMaterial({ color: '#f3cc83' }),
+        chimeMat: new THREE.MeshStandardMaterial({
           color: '#d6b070',
-          emissive: '#8f6b32',
-          emissiveIntensity: 0.35,
-          roughness: 0.35,
-          metalness: 0.7,
-        }),
-      )
-      chime.position.set(0.12, -0.17, 0)
-      const chimeBell = new THREE.Mesh(
-        new THREE.ConeGeometry(0.035, 0.06, 8),
-        new THREE.MeshStandardMaterial({
-          color: '#dcb573',
           emissive: '#a37b3c',
-          emissiveIntensity: 0.4,
-          roughness: 0.3,
-          metalness: 0.8,
+          emissiveIntensity: 0.38,
+          roughness: 0.32,
+          metalness: 0.75,
         }),
-      )
+      }
+    }
+    const shared = this.echoShared
+
+    tokens.slice(0, anchors.length).forEach((payload, index) => {
+      const anchor = anchors[index]
+      const ground = this.walkHeightSampler?.(anchor.x, anchor.z) ?? 0
+      const baseY = ground + 1.35
+      const item = new THREE.Group()
+      item.position.set(anchor.x, baseY, anchor.z)
+      item.rotation.y = 0.35 + index * 0.8
+      item.userData.echoToken = payload.id
+
+      const card = new THREE.Mesh(shared.cardGeo, shared.cardMat)
+      const flap = new THREE.Mesh(shared.flapGeo, shared.flapMat)
+      flap.position.z = 0.003
+      const seal = new THREE.Mesh(shared.sealGeo, shared.sealMat)
+      seal.position.set(0, -0.004, 0.008)
+      const sealCore = new THREE.Mesh(shared.sealCoreGeo, shared.sealCoreMat)
+      sealCore.position.set(0, -0.004, 0.011)
+      const chime = new THREE.Mesh(shared.chimeGeo, shared.chimeMat)
+      chime.position.set(0.12, -0.17, 0)
+      const chimeBell = new THREE.Mesh(shared.chimeBellGeo, shared.chimeMat)
       chimeBell.position.set(0.12, -0.245, 0)
       const glow = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -1409,13 +1420,17 @@ export class DioramaWorld {
 
   clearEchoTokens() {
     const group = this.echoGroup
+    const runtimes = this.echoRuntimes
     this.echoGroup = null
     this.echoRuntimes = []
     this.echoNearSeen.clear()
     this.pendingEchoTokens = null
+    for (const rt of runtimes) {
+      rt.glow.material.dispose()
+    }
     if (!group) return
     this.worldGroup.remove(group)
-    disposeSceneTree(group, { keepTextures: this.sharedTextures })
+    group.clear()
     this.interactives = this.interactives.filter((node) => node.mesh !== group && node.mesh.parent !== group)
     this.interactives.forEach((node, idx) => {
       node.mesh.userData.interactIdx = idx
@@ -1472,10 +1487,12 @@ export class DioramaWorld {
 
   private applySolarProfile(hour: number, immediateEnv: boolean) {
     const sp = computeSolarProfile(hour)
+    const region = sceneManifest(this.sceneId).palettes[this.mood]
     const sky = this.skyDome.uniforms
-    sky.uZenith.value.set(sp.zenith)
-    sky.uMid.value.set(sp.mid)
-    sky.uHorizon.value.set(sp.horizon)
+    sky.uZenith.value.set(sp.zenith).lerp(this.tmpRegionColor.set(region.zenith), 0.28)
+    sky.uMid.value.set(sp.mid).lerp(this.tmpRegionColor.set(region.mid), 0.28)
+    sky.uHorizon.value.set(sp.horizon).lerp(this.tmpRegionColor.set(region.horizon), 0.28)
+    const blendedHorizon = `#${sky.uHorizon.value.getHexString()}`
     sky.uSunCol.value.set(sp.sun)
     sky.uSunDir.value.set(sp.sunDir[0], sp.sunDir[1], sp.sunDir[2]).normalize()
     this.currentSunDir.copy(sky.uSunDir.value)
@@ -1495,7 +1512,7 @@ export class DioramaWorld {
       ? sp.godRayStrength * 0.4
       : sp.godRayStrength
 
-    this.applyMood(sp.horizon, sp.sun, sp.sunDir)
+    this.applyMood(blendedHorizon, sp.sun, sp.sunDir)
     for (const hook of this.moodHooks) hook(this.mood)
     for (const hook of this.timeHooks) hook(sp.hour, sp.nightFactor)
 
@@ -1646,8 +1663,12 @@ export class DioramaWorld {
       return
     }
     if (!this.pointer.down || event.pointerId !== this.pointer.id) {
-      const hit = this.pickInteractive(event.clientX, event.clientY)
-      this.renderer.domElement.style.cursor = hit ? 'pointer' : 'grab'
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (nowMs - this.lastHoverPickAt >= 33) {
+        this.lastHoverPickAt = nowMs
+        const hit = this.pickInteractive(event.clientX, event.clientY)
+        this.renderer.domElement.style.cursor = hit ? 'pointer' : 'grab'
+      }
       return
     }
     const dx = clamp(event.clientX - this.pointer.lastX, -48, 48)
@@ -1787,7 +1808,8 @@ export class DioramaWorld {
     clientY: number,
   ): { node: InteractiveNode; point: THREE.Vector3 } | null {
     if (this.hitMeshes.length === 0) return null
-    const rect = this.renderer.domElement.getBoundingClientRect()
+    const rect = this.cachedDomRect ?? (this.cachedDomRect = this.renderer.domElement.getBoundingClientRect())
+    if (rect.width <= 0 || rect.height <= 0) return null
     this.pointerNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
@@ -2132,6 +2154,21 @@ export class DioramaWorld {
     }
     this.weatherSystem.dispose()
     this.hdriEnvironment.dispose()
+    if (this.echoShared) {
+      this.echoShared.cardGeo.dispose()
+      this.echoShared.flapGeo.dispose()
+      this.echoShared.sealGeo.dispose()
+      this.echoShared.sealCoreGeo.dispose()
+      this.echoShared.chimeGeo.dispose()
+      this.echoShared.chimeBellGeo.dispose()
+      this.echoShared.cardMat.dispose()
+      this.echoShared.flapMat.dispose()
+      this.echoShared.sealMat.dispose()
+      this.echoShared.sealCoreMat.dispose()
+      this.echoShared.chimeMat.dispose()
+      this.echoShared = null
+    }
+    disposePbrCache()
     disposeDioramaTextures(this.textures)
     this.post.dispose()
     this.renderer.dispose()

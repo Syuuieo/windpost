@@ -64,6 +64,16 @@ export function applyPbrSet(
   material.normalMap = cloneWithRepeat(set.normalMap, false)
   material.normalScale.setScalar(options.normalScale ?? 0.65)
   material.roughnessMap = cloneWithRepeat(set.roughnessMap, false)
+  material.bumpMap = null
   material.needsUpdate = true
   return material
+}
+
+export function disposePbrCache() {
+  for (const entry of cache.values()) {
+    entry.map.dispose()
+    entry.normalMap.dispose()
+    entry.roughnessMap.dispose()
+  }
+  cache.clear()
 }

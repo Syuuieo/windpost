@@ -158,7 +158,7 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
     deepHex: '#163547',
     shallowHex: '#3f6d80',
     fadeRadius: 210,
-    reflective: true,
+    reflective: false,
   })
   yamunaRiver.mesh.name = 'agra-yamuna-river'
 

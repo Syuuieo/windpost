@@ -634,9 +634,11 @@ export class SkyWorld {
   }
 
   dispose() {
+    this.clearConstellation([])
     this.skyMaterial.dispose()
     this.starMaterial.dispose()
     this.meteorStreakMat?.dispose()
+    this.meteorStreak?.geometry.dispose()
   }
 }
 

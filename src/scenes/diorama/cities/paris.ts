@@ -110,14 +110,12 @@ function createGlassRoofBoat(glowTexture: THREE.Texture) {
   for (const side of [-1, 1]) {
     addBox(boat, [13.5, 0.88, 0.08], [0, 2.12, side * 2.03], windowMaterial)
   }
-  const glassMaterial = new THREE.MeshPhysicalMaterial({
+  const glassMaterial = new THREE.MeshStandardMaterial({
     color: '#b8d9e4',
     transparent: true,
-    opacity: 0.3,
-    roughness: 0.08,
-    metalness: 0.05,
-    transmission: 0.25,
-    thickness: 0.16,
+    opacity: 0.34,
+    roughness: 0.14,
+    metalness: 0.22,
     depthWrite: false,
   })
   const glassRoof = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.1, 4.3), glassMaterial)

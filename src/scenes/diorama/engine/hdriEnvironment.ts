@@ -53,6 +53,8 @@ export class HdriEnvironmentCache {
         this.cache.set(hdriPath, rt)
         scene.environment = rt.texture
         scene.environmentIntensity = mood === 'night' ? 0.22 : 0.32
+        this.envRT?.dispose()
+        this.envRT = null
       })
     }
 

@@ -95,6 +95,7 @@ export interface InteractiveRegistration {
 export interface DioramaBuilderCtx {
   readonly group: THREE.Group
   readonly textures: DioramaTextures
+  readonly lowQuality?: boolean
   getMood(): DioramaMood
   registerInteractive(mesh: THREE.Object3D, opts: InteractiveRegistration): void
   discoverEncounter(encounterId: string): void

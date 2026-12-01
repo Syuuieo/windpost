@@ -1520,7 +1520,7 @@ export function buildSceneWater(
   group.name = 'scene-water'
   const y = options.y ?? -0.8
   const fadeRadius = options.fadeRadius ?? 170
-  const wantReflective = options.reflective ?? true
+  const wantReflective = (options.reflective ?? true) && !ctx.lowQuality
   const deepHex = options.deepHex ?? '#0e2438'
   const shallowHex = options.shallowHex ?? '#2e5a78'
 

@@ -870,4 +870,20 @@ export class UndergroundWorld {
     this.magmaSparks.points.position.set(pos.x, pos.y, pos.z)
     applyCamera(pos, look, fov)
   }
+
+  dispose() {
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh
+      if (mesh.geometry) mesh.geometry.dispose()
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined
+      const mats = Array.isArray(mat) ? mat : mat ? [mat] : []
+      for (const m of mats) {
+        const textured = m as { map?: THREE.Texture | null; alphaMap?: THREE.Texture | null }
+        textured.map?.dispose()
+        textured.alphaMap?.dispose()
+        m.dispose()
+      }
+    })
+    this.group.clear()
+  }
 }

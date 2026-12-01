@@ -550,9 +550,15 @@ export class PrologueScene {
     this.meadowWorld?.dispose()
     this.windFX?.dispose()
     this.landmarks?.dispose()
+    this.underground?.dispose()
     this.pipeline?.dispose()
     this.noiseTex?.dispose()
     this.glowTex?.dispose()
+    SHARED_UNIFORMS.uNoiseTex.value = null as unknown as THREE.Texture
+    SHARED_UNIFORMS.uWakeTex.value = null as unknown as THREE.Texture
+    SHARED_UNIFORMS.uCloudTex.value = null as unknown as THREE.Texture
+    SHARED_UNIFORMS.uHeightTex.value = null as unknown as THREE.Texture
+    SHARED_UNIFORMS.uSplatTex.value = null as unknown as THREE.Texture
     this.painterlyTexDispose?.()
     this.painterlyTexDispose = null
     this.painterlySky = null
