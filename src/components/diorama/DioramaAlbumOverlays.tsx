@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react'
 import type { AlbumEntry, DioramaSceneId } from '../../services/albumStorage'
 import type { DioramaSceneMeta } from '../../scenes/diorama/types'
+import { pushModal } from '../../utils/modalStack'
 import type { MemoryFrame } from '../../utils/memoryStripExport'
 import { formatStamp, moodBadgeLabel } from './albumFormat'
 
@@ -39,12 +41,22 @@ export function DioramaPhotoComposer({
   onClose,
   onSave,
 }: DioramaPhotoComposerProps) {
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    return pushModal('diorama-photo-composer', () => onCloseRef.current())
+  }, [])
+
   return (
     <dialog
       open
       aria-modal="true"
       aria-label="写下纪念册留言"
-      className="fixed inset-0 z-[60] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-[#030712]/72 px-4 py-6 backdrop-blur-sm"
+      className="fixed inset-0 z-[75] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-[#030712]/72 px-4 py-6 backdrop-blur-sm"
     >
       <div className="cinema-surface animate-fade-up no-scrollbar max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[26px] p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
@@ -168,6 +180,17 @@ export function DioramaAlbumOverlay({
   onExport,
   onDelete,
 }: DioramaAlbumOverlayProps) {
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    if (!open) return
+    return pushModal('diorama-album', () => onCloseRef.current())
+  }, [open])
+
   if (!open) return null
 
   return (
@@ -175,7 +198,7 @@ export function DioramaAlbumOverlay({
       open
       aria-modal="true"
       aria-label="风信纪念册"
-      className={`fixed inset-0 z-[60] m-0 flex h-dvh max-h-none w-screen max-w-none border-0 bg-transparent px-4 py-6 ${
+      className={`fixed inset-0 z-[75] m-0 flex h-dvh max-h-none w-screen max-w-none border-0 bg-transparent px-4 py-6 ${
         immersive ? 'items-stretch justify-end p-0 sm:p-3' : 'items-center justify-center'
       }`}
     >

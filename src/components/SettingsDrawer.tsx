@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { APP_VERSION, CHANGELOG } from '../data/changelog'
-import { clearAlbum, getAlbumCount } from '../services/albumStorage'
+import { clearAlbum, getAlbumCount, loadDioramaStamps } from '../services/albumStorage'
 import { milestones, useJourney } from '../services/journey'
 import type { QualityTier, VisionSettings } from '../services/settings'
 import { localSignalCount } from '../services/localVisionStats'
@@ -121,6 +121,8 @@ export function SettingsDrawer({
   const journey = useJourney()
   const [clearArmed, setClearArmed] = useState(false)
   const [clearedNote, setClearedNote] = useState<string | null>(null)
+  const [resetArmed, setResetArmed] = useState(false)
+  const [resetNote, setResetNote] = useState<string | null>(null)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -129,6 +131,8 @@ export function SettingsDrawer({
   const handleClose = () => {
     setClearArmed(false)
     setClearedNote(null)
+    setResetArmed(false)
+    setResetNote(null)
     onCloseRef.current()
   }
 
@@ -138,6 +142,8 @@ export function SettingsDrawer({
     return pushModal('settings-drawer', () => {
       setClearArmed(false)
       setClearedNote(null)
+      setResetArmed(false)
+      setResetNote(null)
       onCloseRef.current()
     })
   }, [open])
@@ -146,6 +152,8 @@ export function SettingsDrawer({
 
   const albumCount = getAlbumCount()
   const localVisions = localSignalCount()
+  const stampCount = loadDioramaStamps().length
+  const hasLocalData = albumCount > 0 || localVisions > 0 || stampCount > 0
   const badges = milestones(journey, relay)
   const earned = badges.filter((badge) => badge.done).length
 
@@ -154,7 +162,7 @@ export function SettingsDrawer({
       open
       aria-modal="true"
       aria-label="设置与关于"
-      className="fixed inset-0 z-[90] m-0 flex h-dvh max-h-none w-screen max-w-none items-end justify-center border-0 bg-transparent p-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:pb-0"
+      className="fixed inset-0 z-[92] m-0 flex h-dvh max-h-none w-screen max-w-none items-end justify-center border-0 bg-transparent p-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center sm:pb-0"
     >
       <button
         type="button"
@@ -305,7 +313,7 @@ export function SettingsDrawer({
               <div>
                 <div className="font-serif text-[12.5px] text-[#fff6ea]">本机存储</div>
                 <div className="mt-0.5 text-[11px] text-white/50">
-                  纪念册 {albumCount} 帧 · 本机封存视野 {localVisions} 条（大图优先转存 IndexedDB）
+                  纪念册 {albumCount} 帧 · 印章 {stampCount} 枚 · 本机封存视野 {localVisions} 条（大图优先转存 IndexedDB）
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -323,12 +331,13 @@ export function SettingsDrawer({
                       onClick={() => {
                         try {
                           window.localStorage.removeItem('vision6371_drift_inbox_v1')
+                          window.localStorage.removeItem('vision6371_diorama_stamps_v1')
                         } catch {
                           /* ignore */
                         }
                         clearAlbum()
                         setClearArmed(false)
-                        setClearedNote('已清空本机纪念册与缓存')
+                        setClearedNote('已清空本机纪念册、印章与漂流缓存')
                       }}
                       className="rounded-full border border-ember/55 bg-ember/15 px-3 py-1 font-serif text-[11px] text-[#ffb9ac] hover:bg-ember/25"
                     >
@@ -338,11 +347,11 @@ export function SettingsDrawer({
                 ) : (
                   <button
                     type="button"
-                    disabled={albumCount === 0}
+                    disabled={!hasLocalData}
                     onClick={() => setClearArmed(true)}
                     className="rounded-full border border-white/15 px-3 py-1 font-serif text-[11px] text-white/70 transition hover:border-ember/50 hover:text-[#ffb9ac] disabled:opacity-40"
                   >
-                    清空本机纪念册
+                    清空本机数据
                   </button>
                 )}
               </div>
@@ -402,9 +411,42 @@ export function SettingsDrawer({
         </section>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5">
-          <button type="button" onClick={onReset} className="btn-ghost">
-            恢复默认
-          </button>
+          {resetArmed ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setResetArmed(false)}
+                className="btn-ghost px-3 py-1.5 text-[11px]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onReset()
+                  setResetArmed(false)
+                  setResetNote('已恢复默认设置')
+                }}
+                className="rounded-full border border-signal/55 bg-signal/18 px-3.5 py-1.5 font-serif text-[12px] text-signal transition hover:bg-signal/28"
+              >
+                确认恢复默认
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetArmed(true)
+                  setResetNote(null)
+                }}
+                className="btn-ghost"
+              >
+                恢复默认
+              </button>
+              {resetNote && <span className="font-serif text-[11.5px] text-signal">{resetNote}</span>}
+            </div>
+          )}
           <button type="button" onClick={handleClose} className="btn-primary">
             完成
           </button>

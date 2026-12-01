@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react'
 import { citySignature } from '../../data/citySignature'
 import { windLabel } from '../../data/presetVisions'
 import type { PublishResult } from '../../types/vision'
+import { pushModal } from '../../utils/modalStack'
 
 interface PublishResultModalProps {
   result: PublishResult
@@ -19,6 +21,16 @@ export function PublishResultModal({
   onOpenPostcard,
   onOpenRadio,
 }: PublishResultModalProps) {
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    return pushModal('publish-result', () => onCloseRef.current())
+  }, [])
+
   const locallyOnly = result.source === 'local'
 
   return (

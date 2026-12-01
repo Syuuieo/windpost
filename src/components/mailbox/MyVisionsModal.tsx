@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { buildShareLink, type MyVision } from '../../services/visionApi'
+import { pushModal } from '../../utils/modalStack'
 
 interface MyVisionsModalProps {
   open: boolean
@@ -34,11 +35,7 @@ export function MyVisionsModal({
   useEffect(() => {
     if (!open) return
     closeRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return pushModal('my-visions', () => onCloseRef.current())
   }, [open])
 
   if (!open) return null
@@ -48,7 +45,7 @@ export function MyVisionsModal({
       open
       aria-modal="true"
       aria-label="我寄出的视野"
-      className="fixed inset-0 z-[78] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent p-0 px-4"
+      className="fixed inset-0 z-[75] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent p-0 px-4"
     >
       <button
         type="button"

@@ -8,6 +8,7 @@ import { deleteMyVision, ownsLocalVision, sendRadioHeartbeat } from '../services
 import type { RadioSignal, VisionEcho } from '../types/vision'
 import { WIND_LABELS } from '../types/vision'
 import { getCityWhisper } from '../utils/storyRelay'
+import { pushModal } from '../utils/modalStack'
 import { PostcardPreviewModal } from './PostcardPreviewModal'
 import { VisionViewport3D } from './VisionViewport3D'
 
@@ -147,8 +148,13 @@ export function SignalViewer({
   }, [mixer, packet.city, soundOn, radioOn])
 
   useEffect(() => {
+    if (postcardOpen) return
+    return pushModal('signal-viewer', onClose)
+  }, [onClose, postcardOpen])
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (postcardOpen) return
+      if (postcardOpen || !onStep) return
       const target = event.target as HTMLElement | null
       const editing = Boolean(
         target &&
@@ -157,21 +163,13 @@ export function SignalViewer({
             target.tagName === 'SELECT' ||
             target.isContentEditable),
       )
-      if (event.key === 'Escape') {
-        if (editing) {
-          target?.blur()
-          return
-        }
-        onClose()
-        return
-      }
-      if (editing || !onStep) return
+      if (editing) return
       if (event.key === 'ArrowLeft') onStep(-1)
       if (event.key === 'ArrowRight') onStep(1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, onStep, postcardOpen])
+  }, [onStep, postcardOpen])
 
   useEffect(() => {
     return () => {
@@ -267,7 +265,7 @@ export function SignalViewer({
       open
       aria-modal="true"
       aria-label={`接收来自${packet.city}的视野`}
-      className="fixed inset-0 z-[80] m-0 flex h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#091122] p-0 pt-[58px] text-[#fff8ee] sm:pt-[68px]"
+      className="fixed inset-0 z-[85] m-0 flex h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#091122] p-0 pt-[env(safe-area-inset-top)] text-[#fff8ee]"
     >
       <header className="flex shrink-0 items-center gap-1.5 border-y border-white/10 bg-[#070e1f]/86 px-2.5 py-2 backdrop-blur-xl sm:gap-3 sm:px-5 sm:py-2.5">
         <button

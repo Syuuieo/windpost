@@ -3,6 +3,7 @@ import { getSettings, prefersReducedMotion, subscribeSettings } from '../service
 import type { DailyEcho } from '../services/journey'
 import type { ModuleId, SkyStage } from '../types/sensor'
 import { CoverHorizonCanvas } from './prologue/CoverHorizonCanvas'
+import { IconEye } from './icons/UiIcons'
 
 const COVER_SKY_OPTIONS: {
   stage: SkyStage
@@ -102,11 +103,11 @@ export function IntroRitual({
         </span>
       </div>
 
-      {/* 桌面端实景草原实时天色切换胶囊（左下角，稳居坐标铭文上方，100% 避让右下角角标） */}
+      {/* 实景草原实时天色切换胶囊 */}
       {sceneMounted && !opening && onChangeCoverStage && (
         <fieldset
           aria-label="切换实景草原天色"
-          className="animate-fade-in pointer-events-auto absolute bottom-16 left-7 z-20 m-0 hidden min-w-0 items-center gap-1 rounded-full border border-white/12 bg-[#060c1a]/62 p-1 shadow-[0_14px_38px_-14px_rgba(3,7,18,0.88)] backdrop-blur-xl sm:flex"
+          className="animate-fade-in pointer-events-auto absolute bottom-4 left-1/2 z-20 m-0 flex -translate-x-1/2 min-w-0 items-center gap-1 rounded-full border border-white/12 bg-[#060c1a]/62 p-1 shadow-[0_14px_38px_-14px_rgba(3,7,18,0.88)] backdrop-blur-xl sm:bottom-16 sm:left-7 sm:translate-x-0"
         >
           {COVER_SKY_OPTIONS.map((option) => {
             const selected = option.stage === coverStage
@@ -257,9 +258,7 @@ export function IntroRitual({
                   disabled={opening}
                   className="cinema-surface-soft group relative inline-flex items-center gap-2 rounded-full border border-white/16 bg-[#060c1a]/56 px-5 py-3.5 font-serif text-[13.5px] tracking-[0.06em] text-[#fff8ee]/88 backdrop-blur-xl transition hover:border-signal/60 hover:bg-signal/12 hover:text-signal active:scale-[0.98] disabled:cursor-wait"
                 >
-                  <span aria-hidden="true" className="text-[13px] opacity-85 transition group-hover:opacity-100">
-                    👁
-                  </span>
+                  <IconEye className="h-3.5 w-3.5 opacity-85 transition group-hover:opacity-100" />
                   <span>借用此刻真实视野</span>
                 </button>
               )}
@@ -311,7 +310,7 @@ export function IntroRitual({
           )}
 
           <div
-            className="animate-fade-up mt-7 grid w-full max-w-[680px] grid-cols-2 gap-2.5 sm:grid-cols-3"
+            className="animate-fade-up mt-7 grid w-full max-w-[680px] grid-cols-1 gap-2.5 sm:grid-cols-3"
             style={{ animationDelay: '1.05s' }}
           >
             {PORTAL_CARDS.map((card) => (

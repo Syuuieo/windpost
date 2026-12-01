@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VisionPacket } from '../types/vision'
+import { pushModal } from '../utils/modalStack'
 import {
   POSTCARD_THEMES,
   POSTCARD_TONES,
@@ -149,11 +150,7 @@ export function PostcardPreviewModal({
 
   useEffect(() => {
     if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return pushModal('postcard-preview', onClose)
   }, [open, onClose])
 
   if (!open) return null
@@ -224,7 +221,7 @@ export function PostcardPreviewModal({
       open
       aria-modal="true"
       aria-label="明信片冲印台"
-      className="fixed inset-0 z-[90] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-3 py-4 sm:px-6"
+      className="fixed inset-0 z-[85] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-3 py-4 sm:px-6"
     >
       <button
         type="button"

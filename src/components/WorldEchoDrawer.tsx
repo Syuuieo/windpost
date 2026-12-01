@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { countEcho, countHeartbeat } from '../services/journey'
 import { getRadioSignal, sendRadioHeartbeat } from '../services/visionApi'
 import type { RadioSignal, VisionEcho } from '../types/vision'
+import { pushModal } from '../utils/modalStack'
 
 interface WorldEchoDrawerProps {
   code: string | null
@@ -108,6 +109,11 @@ export function WorldEchoDrawer({ code, title, muted, onEchoPublished }: WorldEc
     }
   }
 
+  useEffect(() => {
+    if (!open) return
+    return pushModal('world-echo', () => setOpen(false))
+  }, [open])
+
   return (
     <>
       <button
@@ -123,7 +129,7 @@ export function WorldEchoDrawer({ code, title, muted, onEchoPublished }: WorldEc
       </button>
 
       {open && (
-        <dialog open aria-modal="true" aria-label={`${title} 的回声`} className="fixed inset-0 z-[80] m-0 flex h-dvh max-h-none w-screen max-w-none justify-end border-0 bg-transparent p-0">
+        <dialog open aria-modal="true" aria-label={`${title} 的回声`} className="fixed inset-0 z-[75] m-0 flex h-dvh max-h-none w-screen max-w-none justify-end border-0 bg-transparent p-0">
           <button
             type="button"
             aria-label="收起回声"

@@ -643,11 +643,11 @@ export default function App() {
         onGoHome={goHome}
       />
 
-      {cinemaHidden && (
+      {cinemaHidden && !settingsOpen && !albumOpen && !lensOpen && !adminMode && !signalCode && (
         <button
           type="button"
           onClick={toggleCinema}
-          className="fixed right-4 top-4 z-[90] flex items-center gap-2 rounded-full border border-signal/25 bg-[#060a14]/60 px-3.5 py-1.5 font-serif text-[12px] tracking-[0.08em] text-[#fff6ea]/82 backdrop-blur-2xl transition hover:border-signal/60 hover:bg-[#060a14]/82 hover:text-[#fff9f0] sm:right-6 sm:top-5"
+          className="fixed right-4 top-4 z-[98] flex items-center gap-2 rounded-full border border-signal/25 bg-[#060a14]/60 px-3.5 py-1.5 font-serif text-[12px] tracking-[0.08em] text-[#fff6ea]/82 backdrop-blur-2xl transition hover:border-signal/60 hover:bg-[#060a14]/82 hover:text-[#fff9f0] sm:right-6 sm:top-5"
         >
           <span className="h-1.5 w-1.5 rounded-full bg-signal/90" aria-hidden="true" />
           <span>按 H 恢复界面</span>

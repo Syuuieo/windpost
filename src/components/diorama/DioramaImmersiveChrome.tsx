@@ -3,6 +3,7 @@ import type { DioramaSceneId } from '../../services/albumStorage'
 import type { DioramaProgressSnapshot, DioramaSceneMeta } from '../../scenes/diorama/types'
 import type { VisionEcho } from '../../types/vision'
 import { pushModal } from '../../utils/modalStack'
+import { IconEye, IconMic, IconMusic, IconPause, IconPlay, IconReset, IconWind } from '../icons/UiIcons'
 import { WorldEchoDrawer } from '../WorldEchoDrawer'
 
 interface DioramaImmersiveChromeProps {
@@ -212,7 +213,7 @@ export function DioramaImmersiveChrome({
                   }}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
                 >
-                  <span>🎹 奇境乐台</span>
+                  <span className="flex items-center gap-1.5"><IconMusic /><span>奇境乐台</span></span>
                   <span className="text-[10px] text-white/45">{harpOpen ? '开' : '15键'}</span>
                 </button>
                 {!micUnavailable ? (
@@ -224,7 +225,7 @@ export function DioramaImmersiveChrome({
                     }}
                     className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
                   >
-                    <span>🎤 吹气生风</span>
+                    <span className="flex items-center gap-1.5"><IconMic /><span>吹气生风</span></span>
                     <span className="text-[10px] text-white/45">{breathOn ? '开' : '关'}</span>
                   </button>
                 ) : (
@@ -239,7 +240,7 @@ export function DioramaImmersiveChrome({
                     onPointerCancel={onStopManualWind}
                     className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-signal transition hover:bg-white/[0.06]"
                   >
-                    <span>🌬 按住起风</span>
+                    <span className="flex items-center gap-1.5"><IconWind /><span>按住起风</span></span>
                   </button>
                 )}
                 <button
@@ -250,7 +251,10 @@ export function DioramaImmersiveChrome({
                   }}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
                 >
-                  <span>{flowPaused ? '▶ 继续场景' : '⏸ 定格画面'}</span>
+                  <span className="flex items-center gap-1.5">
+                    {flowPaused ? <IconPlay /> : <IconPause />}
+                    <span>{flowPaused ? '继续场景' : '定格画面'}</span>
+                  </span>
                   <span className="text-[10px] text-white/45">{flowPaused ? '已暂停' : '暂停'}</span>
                 </button>
                 <button
@@ -292,7 +296,7 @@ export function DioramaImmersiveChrome({
                   }}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
                 >
-                  <span>⟲ 重置视角</span>
+                  <span className="flex items-center gap-1.5"><IconReset /><span>重置视角</span></span>
                 </button>
                 <button
                   type="button"
@@ -302,7 +306,7 @@ export function DioramaImmersiveChrome({
                   }}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
                 >
-                  <span>👁 纯享模式</span>
+                  <span className="flex items-center gap-1.5"><IconEye /><span>纯享模式</span></span>
                   <span className="font-mono text-[10px] text-white/45">H</span>
                 </button>
               </div>

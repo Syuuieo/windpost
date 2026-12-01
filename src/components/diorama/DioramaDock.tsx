@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { DioramaMood } from '../../scenes/diorama/types'
+import { IconPause, IconPlay } from '../icons/UiIcons'
 import { MOOD_OPTIONS } from './dioramaOptions'
 
 interface DioramaDockProps {
@@ -77,11 +78,12 @@ export function DioramaDock({
             type="button"
             aria-pressed={flowPaused}
             onClick={() => onToggleFlowPaused()}
-            className={`rounded-full px-2 py-0.5 font-serif text-[11px] ${
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-serif text-[11px] ${
               flowPaused ? 'bg-sky-400/20 text-sky-200' : 'text-white/75'
             }`}
           >
-            {flowPaused ? '▶ 继续' : '⏸ 定格'}
+            {flowPaused ? <IconPlay className="h-3 w-3" /> : <IconPause className="h-3 w-3" />}
+            <span>{flowPaused ? '继续' : '定格'}</span>
           </button>
         </div>
       )}
@@ -211,11 +213,12 @@ export function DioramaDock({
           aria-pressed={flowPaused}
           onClick={() => onToggleFlowPaused()}
           title={flowPaused ? '恢复场景流动' : '暂停场景流动'}
-          className={`hidden shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-serif text-[11px] transition sm:inline-block ${
+          className={`hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-serif text-[11px] transition sm:inline-flex ${
             flowPaused ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:text-sky-200'
           }`}
         >
-          {flowPaused ? '▶ 继续' : '⏸ 定格'}
+          {flowPaused ? <IconPlay className="h-3 w-3" /> : <IconPause className="h-3 w-3" />}
+          <span>{flowPaused ? '继续' : '定格'}</span>
         </button>
         <button
           type="button"

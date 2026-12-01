@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, JSX } from 'react'
 import { inferAlbumSceneId, saveAlbumEntry } from '../services/albumStorage'
 import type { AlbumEntry, AlbumMood } from '../services/albumStorage'
+import { pushModal } from '../utils/modalStack'
 
 import {
   ANALYSIS_HEIGHT,
@@ -432,16 +433,9 @@ function SensoryLensContent({
     }
   }, [mode, capturedImage, analyzeLiveVideoFrame])
 
-  // Escape key closes modal cleanly
+  // Escape key closes modal cleanly via shared modalStack
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return pushModal('sensory-lens', onClose)
   }, [onClose])
 
   // Unmount cleanup: guarantee zero MediaStreamTrack, objectURL, or timer leaks
@@ -608,7 +602,7 @@ function SensoryLensContent({
       open
       aria-modal="true"
       aria-label="SUNSET-06 现实传感透镜"
-      className="fixed inset-0 z-[90] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-3 py-4 sm:px-6 sm:py-6"
+      className="fixed inset-0 z-[85] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-transparent px-3 py-4 sm:px-6 sm:py-6"
     >
       <button
         type="button"
