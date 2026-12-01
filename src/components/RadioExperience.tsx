@@ -6,12 +6,18 @@ import { citySignature } from '../data/citySignature'
 import type { DioramaSceneId } from '../services/albumStorage'
 import { loadAlbum, loadAlbumAsync, loadDioramaStamps, subscribeAlbum } from '../services/albumStorage'
 import { getSettings } from '../services/settings'
+import { loadRadioSession, saveRadioSession, type RadioFilterKind } from '../services/sessionState'
 import { getRadioSignal, listRadioSignals, previewLocalSignals } from '../services/visionApi'
 import { CURATED_DIORAMA_SCENES, DIORAMA_SCENES, type DioramaSceneMeta } from '../scenes/diorama/types'
 import type { RadioSignal, RadioSignalPreview, VisionOrigin } from '../types/vision'
 import { getCityWhisper, type StoryRelayState } from '../utils/storyRelay'
 import { resolveRadioEntry, WALKABLE_CITY_SCENE } from '../utils/radioEntry'
-import { EarthRadioGlobe, type EarthRadioGlobeHandle, type GlobeBeacon } from './EarthRadioGlobe'
+import {
+  EarthRadioGlobe,
+  type EarthRadioGlobeHandle,
+  type GlobeBeacon,
+  type GlobeCameraSnapshot,
+} from './EarthRadioGlobe'
 import { SignalViewer } from './SignalViewer'
 
 interface RadioExperienceProps {
@@ -30,15 +36,30 @@ interface RadioExperienceProps {
 type SortMode = 'new' | 'hot'
 type RegionFilter = 'all' | 'china' | 'south' | 'global'
 
-const SOUTH_CITIES = new Set(['复活节岛', '开普敦'])
-const GLOBAL_CITIES = new Set(['洛杉矶', '吉萨', '雷克雅未克', '开普敦', '京都', '巴黎', '罗马', '阿格拉', '格鲁吉亚', '复活节岛'])
-
 const ORIGIN_RANK: Record<VisionOrigin, number> = { cloud: 3, local: 2, seed: 1 }
 
 const CURATED_BY_CITY = new Map<string, DioramaSceneMeta>(
   CURATED_DIORAMA_SCENES.filter((scene) => scene.id !== 'core').map((scene) => [scene.city, scene]),
 )
 const CORE_SCENE = CURATED_DIORAMA_SCENES.find((scene) => scene.id === 'core') ?? null
+
+function regionMatches(city: string, region: RegionFilter): boolean {
+  if (region === 'all') return true
+  const { lat, lon } = cityCoords(city)
+  if (region === 'south') return lat < 0
+  const inChina = lat >= 18 && lat <= 54 && lon >= 73 && lon <= 135
+  if (region === 'china') return inChina
+  return !inChina && lat >= 0
+}
+
+function formatLocalSolarTime(lon: number, now = new Date()): string {
+  const utcMinutes = now.getUTCHours() * 60 + now.getUTCMinutes()
+  const offsetMinutes = Math.round((lon / 15) * 60)
+  const localMinutes = ((utcMinutes + offsetMinutes) % 1440 + 1440) % 1440
+  const hh = String(Math.floor(localMinutes / 60)).padStart(2, '0')
+  const mm = String(localMinutes % 60).padStart(2, '0')
+  return `当地太阳时 ${hh}:${mm}`
+}
 
 function formatAge(timestamp: number) {
   const diff = Math.max(0, Date.now() - timestamp)
@@ -59,6 +80,7 @@ function buildBeacons(items: RadioSignalPreview[]): GlobeBeacon[] {
     const existing = grouped.get(item.city)
     if (existing) {
       existing.heat += item.hearts
+      existing.count = (existing.count ?? 1) + 1
       if (ORIGIN_RANK[item.origin] > ORIGIN_RANK[existing.origin]) existing.origin = item.origin
       continue
     }
@@ -73,6 +95,7 @@ function buildBeacons(items: RadioSignalPreview[]): GlobeBeacon[] {
       origin: item.origin,
       featured: Boolean(curated),
       accent: curated?.accent,
+      count: 1,
     })
   }
   return [...grouped.values()]
@@ -90,22 +113,35 @@ export function RadioExperience({
   onOpenAlbum,
   onOpenSensoryLens,
 }: RadioExperienceProps) {
-  const [sort, setSort] = useState<SortMode>('new')
-  const [region, setRegion] = useState<RegionFilter>('all')
+  const [initialSession] = useState(() => loadRadioSession())
+  const [sort, setSort] = useState<SortMode>(initialSession.sort)
+  const [region, setRegion] = useState<RegionFilter>((initialSession.region as RegionFilter) || 'all')
+  const [searchQuery, setSearchQuery] = useState(initialSession.searchQuery)
+  const [filterKind, setFilterKind] = useState<RadioFilterKind>(initialSession.filterKind)
   const [reloadKey, setReloadKey] = useState(0)
-  const [items, setItems] = useState<RadioSignalPreview[]>(() => previewLocalSignals('new'))
+  const [items, setItems] = useState<RadioSignalPreview[]>(() => previewLocalSignals(initialSession.sort))
   const [loading, setLoading] = useState(true)
-  const [selectedCity, setSelectedCity] = useState<string | null>(null)
+  const [selectedCity, setSelectedCity] = useState<string | null>(initialSession.selectedCity)
   const [hoveredCity, setHoveredCity] = useState<string | null>(null)
+  const [hoveredCore, setHoveredCore] = useState(false)
   const [previewCore, setPreviewCore] = useState(false)
   const [pendingCity, setPendingCity] = useState<string | null>(null)
   const [pendingCode, setPendingCode] = useState<string | null>(null)
   const [activeSignal, setActiveSignal] = useState<RadioSignal | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [pulsing, setPulsing] = useState(false)
-  const [cutaway, setCutaway] = useState(false)
+  const [cutaway, setCutaway] = useState(initialSession.cutaway)
+  const [realTimeSun, setRealTimeSun] = useState(true)
+  const [autoRotatePaused, setAutoRotatePaused] = useState(false)
   const [albumCount, setAlbumCount] = useState(() => loadAlbum().length)
-  const [stampCount] = useState(() => loadDioramaStamps().length)
+  const [stamps, setStamps] = useState<DioramaSceneId[]>(() => loadDioramaStamps())
+  const initialGlobeCam = useMemo<GlobeCameraSnapshot | null>(
+    () =>
+      initialSession.cameraQuat && initialSession.cameraZoom !== null
+        ? { quat: initialSession.cameraQuat, zoom: initialSession.cameraZoom }
+        : null,
+    [initialSession.cameraQuat, initialSession.cameraZoom],
+  )
 
   const globeRef = useRef<EarthRadioGlobeHandle>(null)
   const openTimer = useRef<number | null>(null)
@@ -232,20 +268,45 @@ export function RadioExperience({
     void loadAlbumAsync().then((entries) => {
       if (alive) setAlbumCount(entries.length)
     })
-    const unsubscribe = subscribeAlbum(() => setAlbumCount(loadAlbum().length))
+    const unsubscribe = subscribeAlbum(() => {
+      setAlbumCount(loadAlbum().length)
+      setStamps(loadDioramaStamps())
+    })
     return () => {
       alive = false
       unsubscribe()
     }
   }, [])
 
+  useEffect(() => {
+    saveRadioSession({
+      sort,
+      region,
+      searchQuery,
+      filterKind,
+      selectedCity,
+      cutaway,
+    })
+  }, [cutaway, filterKind, region, searchQuery, selectedCity, sort])
+
   const filteredItems = useMemo(() => {
-    if (region === 'all') return items
-    if (region === 'south') return items.filter((item) => SOUTH_CITIES.has(item.city))
-    if (region === 'global') return items.filter((item) => GLOBAL_CITIES.has(item.city))
-    return items.filter((item) => !GLOBAL_CITIES.has(item.city))
-  }, [items, region])
-  const beacons = useMemo(() => buildBeacons(filteredItems.length ? filteredItems : items), [filteredItems, items])
+    const query = searchQuery.trim().toLowerCase()
+    return items.filter((item) => {
+      if (!regionMatches(item.city, region)) return false
+      if (filterKind === 'world3d' && !CURATED_BY_CITY.has(item.city)) return false
+      if (filterKind === 'user' && item.origin === 'seed') return false
+      if (filterKind === 'stamped') {
+        const scene = CURATED_BY_CITY.get(item.city)
+        if (!scene || !stamps.includes(scene.id)) return false
+      }
+      if (query) {
+        const hay = `${item.city} ${item.title} ${item.sender} ${item.scentTag ?? ''}`.toLowerCase()
+        if (!hay.includes(query)) return false
+      }
+      return true
+    })
+  }, [filterKind, items, region, searchQuery, stamps])
+  const beacons = useMemo(() => buildBeacons(filteredItems), [filteredItems])
   const selectedCount = useMemo(
     () => (selectedCity ? items.filter((item) => item.city === selectedCity).length : 0),
     [items, selectedCity],
@@ -281,13 +342,13 @@ export function RadioExperience({
     [clearOpenTimer, onDiveWorld, showToast],
   )
 
-  const activeIndex = activeSignal ? items.findIndex((item) => item.code === activeSignal.code) : -1
+  const activeIndex = activeSignal ? filteredItems.findIndex((item) => item.code === activeSignal.code) : -1
 
   const stepSignal = (delta: number) => {
-    if (items.length < 2 || activeIndex < 0) return
+    if (filteredItems.length < 2 || activeIndex < 0) return
     clearOpenTimer()
-    const next = (activeIndex + delta + items.length) % items.length
-    const target = items[next]
+    const next = (activeIndex + delta + filteredItems.length) % filteredItems.length
+    const target = filteredItems[next]
     const seq = ++stepSeqRef.current
     setSelectedCity(target.city)
     globeRef.current?.focusCity(target.city)
@@ -305,13 +366,19 @@ export function RadioExperience({
 
   const handleBeaconSelect = (beacon: GlobeBeacon) => {
     setPreviewCore(false)
-    const target = items.find((item) => item.city === beacon.id)
-    if (!target) return
-    requestSignal(target)
+    setHoveredCore(false)
+    setSelectedCity(beacon.id)
+    globeRef.current?.focusCity(beacon.id)
   }
 
   const handleGlobeHover = useCallback((beacon: GlobeBeacon | null) => {
     setHoveredCity(beacon?.id ?? null)
+  }, [])
+
+  const handleCoreSelect = useCallback(() => {
+    setSelectedCity(null)
+    setPreviewCore(true)
+    setCutaway(true)
   }, [])
 
   const diveCuratedScene = useCallback(
@@ -353,16 +420,20 @@ export function RadioExperience({
   )
 
   const previewCityName = hoveredCity ?? selectedCity
+  const previewCoreActive = hoveredCore || (previewCore && cutaway)
   const previewCuratedScene = useMemo<DioramaSceneMeta | null>(() => {
+    if (hoveredCore) return CORE_SCENE
     if (hoveredCity) return CURATED_BY_CITY.get(hoveredCity) ?? null
     if (previewCore && cutaway) return CORE_SCENE
     if (selectedCity) return CURATED_BY_CITY.get(selectedCity) ?? null
     return null
-  }, [cutaway, hoveredCity, previewCore, selectedCity])
-  const previewSignalItem = useMemo(
-    () => (previewCityName ? items.find((item) => item.city === previewCityName) ?? null : null),
-    [items, previewCityName],
+  }, [cutaway, hoveredCity, hoveredCore, previewCore, selectedCity])
+  const previewCitySignals = useMemo(
+    () => (previewCityName && !previewCoreActive ? items.filter((item) => item.city === previewCityName) : []),
+    [items, previewCityName, previewCoreActive],
   )
+  const previewSignalItem = previewCitySignals[0] ?? null
+  const previewCityCoords = previewCityName ? cityCoords(previewCityName) : null
 
   const handleRandom = () => {
     if (!items.length) return
@@ -433,10 +504,10 @@ export function RadioExperience({
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-signal animate-[blinkDot_2.2s_ease-in-out_infinite]" />
               <span className="truncate">
                 {relay?.completedPrologue
-                  ? `落日六号接力中 · 已点亮 ${relay.relayedCities.length}/18 座全球城市${relay.promise ? ` · ${relay.promise}` : ''}`
+                  ? `落日六号接力中 · 已点亮 ${relay.relayedCities.length}/${DIORAMA_SCENES.length} 座全球城市${relay.wish ? ` · ${relay.wish}` : relay.promise ? ` · ${relay.promise}` : ''}`
                   : selectedCity
                     ? getCityWhisper(selectedCity)
-                    : `${CURATED_DIORAMA_SCENES.length} 大 3D 奇境与 ${SEED_RADIO_BRIEFS.length} 座地表信标 · 悬停预览，轻触走进`}
+                    : `${CURATED_DIORAMA_SCENES.length} 大 3D 奇境与 ${SEED_RADIO_BRIEFS.length} 座地表信标 · 轻触标点锁定预览`}
               </span>
             </div>
           </div>
@@ -448,8 +519,14 @@ export function RadioExperience({
               selectedId={selectedCity}
               onSelect={handleBeaconSelect}
               onHover={handleGlobeHover}
+              onHoverCore={setHoveredCore}
               cutaway={cutaway}
-              onSelectCore={() => onDiveWorld?.('core', '地心深处 · 落日六号', 'core')}
+              realTimeSun={realTimeSun}
+              initialCamera={initialGlobeCam}
+              onCameraChange={(snap) =>
+                saveRadioSession({ cameraQuat: snap.quat, cameraZoom: snap.zoom })
+              }
+              onSelectCore={handleCoreSelect}
               className="h-full w-full"
             />
             {onOpenAlbum && (
@@ -460,67 +537,205 @@ export function RadioExperience({
                 title="打开我的纪念册与奇境印记墙"
               >
                 <span className="text-signal">◇</span>
-                <span className="hidden sm:inline">我的纪念册（{albumCount} 张 · 印记 {stampCount}/{DIORAMA_SCENES.length}）</span>
+                <span className="hidden sm:inline">我的纪念册（{albumCount} 张 · 印记 {stamps.length}/{DIORAMA_SCENES.length}）</span>
                 <span className="sm:hidden">纪念册 ({albumCount})</span>
               </button>
             )}
-            <div className="pointer-events-none absolute right-4 top-[68px] z-10 hidden rounded-full border border-white/12 bg-[#060a14]/55 px-3 py-1 font-serif text-[10.5px] tracking-[0.04em] text-white/65 backdrop-blur-2xl sm:block">
-              {cutaway ? 'X 光地核模式 · 点击地心可直潜落日六号' : '可拖拽旋转地球 · 滚轮缩放'}
+            <div className="absolute right-3 top-[66px] z-20 flex flex-col items-end gap-1.5 sm:right-5 sm:top-[70px]">
+              <div className="flex items-center gap-1 rounded-full border border-white/14 bg-[#060a14]/72 p-1 backdrop-blur-2xl">
+                <button
+                  type="button"
+                  onClick={() => globeRef.current?.zoomIn()}
+                  aria-label="放大地球"
+                  title="放大"
+                  className="flex h-7 w-7 items-center justify-center rounded-full font-mono text-[13px] text-white/80 transition hover:bg-white/10 hover:text-signal"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => globeRef.current?.zoomOut()}
+                  aria-label="缩小地球"
+                  title="缩小"
+                  className="flex h-7 w-7 items-center justify-center rounded-full font-mono text-[13px] text-white/80 transition hover:bg-white/10 hover:text-signal"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => globeRef.current?.resetNorth()}
+                  aria-label="正北复位"
+                  title="正北复位"
+                  className="flex h-7 w-7 items-center justify-center rounded-full font-mono text-[11px] text-white/80 transition hover:bg-white/10 hover:text-signal"
+                >
+                  N
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !autoRotatePaused
+                    setAutoRotatePaused(next)
+                    globeRef.current?.setAutoRotate(next)
+                  }}
+                  aria-pressed={autoRotatePaused}
+                  aria-label={autoRotatePaused ? '恢复自转' : '暂停自转'}
+                  title={autoRotatePaused ? '恢复地球自转' : '暂停地球自转'}
+                  className={`flex h-7 items-center justify-center rounded-full px-2 font-serif text-[10.5px] transition ${
+                    autoRotatePaused ? 'bg-signal/22 text-signal' : 'text-white/75 hover:text-signal'
+                  }`}
+                >
+                  {autoRotatePaused ? '旋转' : '定格'}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRealTimeSun((v) => !v)}
+                  aria-pressed={realTimeSun}
+                  title="切换真实 UTC 太阳晨昏线或经典光照"
+                  className={`rounded-full border px-2.5 py-1 font-serif text-[10.5px] backdrop-blur-2xl transition ${
+                    realTimeSun
+                      ? 'border-signal/45 bg-[#060a14]/75 text-signal'
+                      : 'border-white/14 bg-[#060a14]/65 text-white/70 hover:text-white'
+                  }`}
+                >
+                  {realTimeSun ? '实时晨昏' : '经典光照'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !cutaway
+                    setCutaway(next)
+                    setPreviewCore(next)
+                    if (next) setSelectedCity(null)
+                  }}
+                  aria-pressed={cutaway}
+                  title="展开或收起地球 1/4 地核剖面"
+                  className={`rounded-full border px-2.5 py-1 font-serif text-[10.5px] backdrop-blur-2xl transition ${
+                    cutaway
+                      ? 'border-ember/65 bg-ember/20 text-[#ffd8c2]'
+                      : 'border-white/14 bg-[#060a14]/65 text-white/75 hover:border-signal/45 hover:text-signal'
+                  }`}
+                >
+                  {cutaway ? '收起剖面' : '地心剖面'}
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2 sm:inset-x-4 sm:bottom-4">
             {(previewCuratedScene || previewSignalItem) && (
-              <div className="pointer-events-auto animate-fade-in max-w-[440px] rounded-2xl border border-signal/35 bg-[#071022]/86 p-3 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.92)] backdrop-blur-2xl transition-all duration-300 sm:p-3.5">
+              <div className="pointer-events-auto animate-fade-in max-w-[480px] rounded-2xl border border-signal/35 bg-[#071022]/88 p-3 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.92)] backdrop-blur-2xl transition-all duration-300 sm:p-3.5">
                 {previewCuratedScene ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_10px_currentColor]"
-                          style={{ backgroundColor: previewCuratedScene.accent, color: previewCuratedScene.accent }}
-                        />
-                        <span className="font-serif text-[10.5px] tracking-[0.08em] text-signal/90">
-                          ✦ 3D 奇境传送门 · {previewCuratedScene.region}
-                        </span>
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_10px_currentColor]"
+                            style={{ backgroundColor: previewCuratedScene.accent, color: previewCuratedScene.accent }}
+                          />
+                          <span className="font-serif text-[10.5px] tracking-[0.08em] text-signal/90">
+                            ✦ 3D 奇境传送门 · {previewCuratedScene.region}
+                          </span>
+                          {previewCityCoords && !previewCoreActive && (
+                            <span className="font-mono text-[10px] text-white/50">
+                              {formatLocalSolarTime(previewCityCoords.lon)}
+                            </span>
+                          )}
+                          {stamps.includes(previewCuratedScene.id) && (
+                            <span className="rounded-full bg-signal/20 px-2 py-0.5 font-serif text-[9.5px] text-signal">
+                              ◆ 已盖章
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-1 truncate font-serif text-[15px] font-normal tracking-[0.05em] text-[#fff8ee]">
+                          {previewCuratedScene.title}
+                        </h3>
+                        <p className="mt-0.5 line-clamp-1 font-sans text-[11.5px] text-white/68">
+                          {previewCoreActive
+                            ? '6,371.4 KM · 落日六号地心耐压舱'
+                            : `${previewCuratedScene.tempDusk} · ${getCityWhisper(previewCuratedScene.city)}`}
+                        </p>
                       </div>
-                      <h3 className="mt-1 truncate font-serif text-[15px] font-normal tracking-[0.05em] text-[#fff8ee]">
-                        {previewCuratedScene.title}
-                      </h3>
-                      <p className="mt-0.5 line-clamp-1 font-sans text-[11.5px] text-white/68">
-                        {previewCuratedScene.tempDusk} · {previewCuratedScene.loreNote}
-                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {onDiveWorld && (
+                          <button
+                            type="button"
+                            onClick={() => diveCuratedScene(previewCuratedScene)}
+                            className="rounded-full bg-gradient-to-r from-[#f2c28b] via-[#ffcf96] to-[#f49d56] px-4 py-2 font-serif text-[12px] font-medium tracking-[0.06em] text-[#170f07] shadow-[0_10px_28px_-8px_rgba(242,194,139,0.75)] transition hover:brightness-105 active:scale-[0.98]"
+                          >
+                            走进奇境 →
+                          </button>
+                        )}
+                        {selectedCity && !hoveredCity && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCity(null)
+                              setPreviewCore(false)
+                            }}
+                            aria-label="关闭城市预览卡"
+                            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/14 text-white/60 transition hover:border-signal/50 hover:text-signal"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {onDiveWorld && (
-                      <button
-                        type="button"
-                        onClick={() => diveCuratedScene(previewCuratedScene)}
-                        className="shrink-0 rounded-full bg-gradient-to-r from-[#f2c28b] via-[#ffcf96] to-[#f49d56] px-4 py-2 font-serif text-[12px] font-medium tracking-[0.06em] text-[#170f07] shadow-[0_10px_28px_-8px_rgba(242,194,139,0.75)] transition hover:brightness-105 active:scale-[0.98]"
-                      >
-                        走进奇境 →
-                      </button>
+                    {previewCitySignals.length > 0 && (
+                      <div className="mt-2.5 border-t border-white/10 pt-2">
+                        <div className="mb-1 flex items-center justify-between font-serif text-[10.5px] text-white/55">
+                          <span>{previewCityName} · 共 {previewCitySignals.length} 条来信</span>
+                          <span>点击直接收听</span>
+                        </div>
+                        <div className="no-scrollbar flex max-h-[84px] flex-col gap-1 overflow-y-auto">
+                          {previewCitySignals.slice(0, 4).map((sig) => (
+                            <button
+                              key={sig.code}
+                              type="button"
+                              onClick={() => requestSignal(sig, true)}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-white/[0.03] px-2.5 py-1 text-left transition hover:border-signal/45 hover:bg-signal/10"
+                            >
+                              <span className="truncate font-serif text-[11.5px] text-white/88">
+                                {sig.title}
+                              </span>
+                              <span className="shrink-0 font-mono text-[10px] text-signal/80">
+                                {sig.origin === 'seed' ? '电台信标' : sig.sender} · ♥ {sig.hearts}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
                 ) : previewSignalItem ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="font-serif text-[10.5px] tracking-[0.08em] text-sky-200/85">
-                        ◈ 地表电台信标 · {previewSignalItem.city}
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 font-serif text-[10.5px] tracking-[0.08em] text-sky-200/85">
+                          <span>◈ 地表电台信标 · {previewSignalItem.city}</span>
+                          {previewCityCoords && (
+                            <span className="font-mono text-[10px] text-white/50">
+                              {formatLocalSolarTime(previewCityCoords.lon)}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="mt-0.5 truncate font-serif text-[14.5px] tracking-[0.04em] text-[#fff8ee]">
+                          {previewSignalItem.title}
+                        </h3>
+                        <p className="mt-0.5 truncate font-sans text-[11.5px] text-white/65">
+                          {previewSignalItem.sender} · {previewSignalItem.tempC}°C · {getCityWhisper(previewSignalItem.city)}
+                        </p>
                       </div>
-                      <h3 className="mt-0.5 truncate font-serif text-[14.5px] tracking-[0.04em] text-[#fff8ee]">
-                        {previewSignalItem.title}
-                      </h3>
-                      <p className="mt-0.5 truncate font-sans text-[11.5px] text-white/65">
-                        {previewSignalItem.sender} · {previewSignalItem.tempC}°C · {getCityWhisper(previewSignalItem.city)}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => requestSignal(previewSignalItem, true)}
+                        className="shrink-0 rounded-full border border-signal/55 bg-signal/18 px-3.5 py-2 font-serif text-[12px] tracking-[0.05em] text-[#fff8ee] transition hover:bg-signal hover:text-[#170f07]"
+                      >
+                        收听视野 ({previewCitySignals.length})
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => requestSignal(previewSignalItem)}
-                      className="shrink-0 rounded-full border border-signal/55 bg-signal/18 px-3.5 py-2 font-serif text-[12px] tracking-[0.05em] text-[#fff8ee] transition hover:bg-signal hover:text-[#170f07]"
-                    >
-                      收听视野
-                    </button>
                   </div>
                 ) : null}
               </div>
@@ -690,12 +905,31 @@ export function RadioExperience({
                 </button>
               </div>
             </div>
-            <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto">
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜城市、标题或寄件人…"
+                aria-label="搜索电台视野"
+                className="min-w-0 flex-1 rounded-full border border-white/12 bg-[#070f21]/75 px-3 py-1 font-serif text-[11.5px] text-[#fff8ee] placeholder:text-white/35 focus:border-signal/55 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="shrink-0 rounded-full border border-white/12 px-2.5 py-1 font-serif text-[10.5px] text-white/65 hover:text-signal"
+                >
+                  清空
+                </button>
+              )}
+            </div>
+            <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto">
               {([
-                ['all', `全部 ${SEED_RADIO_BRIEFS.length} 城`, null],
-                ['china', '中国城市', '大理'],
-                ['global', '异域极境', '雷克雅未克'],
-                ['south', '南半球极境', '复活节岛'],
+                ['all', '全部', null],
+                ['china', '中国', '大理'],
+                ['global', '北半球异域', '雷克雅未克'],
+                ['south', '南半球', '复活节岛'],
               ] as const).map(([id, label, focusTarget]) => {
                 const active = region === id
                 return (
@@ -717,6 +951,27 @@ export function RadioExperience({
                 )
               })}
             </div>
+            <div className="no-scrollbar mt-1.5 flex items-center gap-1.5 overflow-x-auto">
+              {([
+                ['all', '不限类型'],
+                ['world3d', '3D 奇境'],
+                ['user', '用户来信'],
+                ['stamped', '已盖章'],
+              ] as const).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => setFilterKind(kind)}
+                  className={`shrink-0 rounded-full border px-2.5 py-0.5 font-serif text-[10.5px] transition ${
+                    filterKind === kind
+                      ? 'border-sky-300/55 bg-sky-400/16 text-sky-100'
+                      : 'border-white/8 bg-white/[0.02] text-white/55 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="studio-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 pb-6">
@@ -727,6 +982,22 @@ export function RadioExperience({
                     className="h-[88px] animate-pulse rounded-2xl border border-white/8 bg-white/[0.03]"
                   />
                 ))
+              : filteredItems.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-white/14 bg-white/[0.02] px-4 py-10 text-center">
+                    <p className="font-serif text-[13.5px] text-white/80">当前筛选下没有匹配的视野</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegion('all')
+                        setFilterKind('all')
+                        setSearchQuery('')
+                      }}
+                      className="mt-3 rounded-full border border-signal/45 bg-signal/14 px-3.5 py-1 font-serif text-[11.5px] text-signal"
+                    >
+                      重置筛选条件
+                    </button>
+                  </div>
+                )
               : filteredItems.map((item) => {
                   const active = item.code === pendingCode
                   const walkableSceneId = WALKABLE_CITY_SCENE[item.city]
@@ -811,9 +1082,15 @@ export function RadioExperience({
           onHeartsChange={handleHeartsChange}
           onDeleted={handleDeleted}
           onCityResonate={onRecordCity}
+          onEnterWorld={(sceneId) => {
+            const meta = DIORAMA_SCENES.find((s) => s.id === sceneId)
+            if (meta && onDiveWorld) {
+              diveCuratedScene(meta)
+            }
+          }}
           onClose={() => setActiveSignal(null)}
           onStep={stepSignal}
-          position={{ index: activeIndex + 1, total: items.length }}
+          position={{ index: activeIndex + 1, total: filteredItems.length }}
         />
       )}
     </main>

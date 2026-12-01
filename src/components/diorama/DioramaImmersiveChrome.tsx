@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
 import type { DioramaSceneId } from '../../services/albumStorage'
 import type { DioramaProgressSnapshot, DioramaSceneMeta } from '../../scenes/diorama/types'
 import type { VisionEcho } from '../../types/vision'
+import { pushModal } from '../../utils/modalStack'
 import { WorldEchoDrawer } from '../WorldEchoDrawer'
 
 interface DioramaImmersiveChromeProps {
@@ -39,6 +41,7 @@ interface DioramaImmersiveChromeProps {
   viewfinder: boolean
   onToggleViewfinder: () => void
   onToggleCinema: () => void
+  onResetView: () => void
 }
 
 export function DioramaImmersiveChrome({
@@ -77,11 +80,32 @@ export function DioramaImmersiveChrome({
   viewfinder,
   onToggleViewfinder,
   onToggleCinema,
+  onResetView,
 }: DioramaImmersiveChromeProps) {
+  useEffect(() => {
+    if (!worldMenuOpen && !toolsOpen) return
+    return pushModal('diorama-chrome-menu', () => {
+      onWorldMenuOpenChange(false)
+      onToolsOpenChange(false)
+    })
+  }, [worldMenuOpen, toolsOpen, onWorldMenuOpenChange, onToolsOpenChange])
+
   return (
     <>
       {immersive && !isCinemaHidden && !pendingShot && !albumOpen && (
         <>
+          {(worldMenuOpen || toolsOpen) && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="关闭菜单"
+              onClick={() => {
+                onWorldMenuOpenChange(false)
+                onToolsOpenChange(false)
+              }}
+              className="fixed inset-0 z-[60] cursor-default bg-transparent"
+            />
+          )}
           {/* 左上角极简返回 + 6 城下拉切换 + 奇遇进度点 */}
           <div className="fixed left-3 top-4 z-[65] flex flex-col items-start gap-2 sm:left-6 sm:top-5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -122,7 +146,7 @@ export function DioramaImmersiveChrome({
             </div>
 
             {worldMenuOpen && (
-              <div className="w-60 rounded-2xl border border-signal/25 bg-[#060a14]/88 p-1.5 shadow-[0_18px_48px_-16px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+              <div className="max-h-[65dvh] w-60 overflow-y-auto rounded-2xl border border-signal/25 bg-[#060a14]/88 p-1.5 shadow-[0_18px_48px_-16px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
                 {curatedScenes.map((item) => {
                   const active = item.id === sceneId
                   const hasStamp = stamps.includes(item.id)
@@ -259,6 +283,16 @@ export function DioramaImmersiveChrome({
                 >
                   <span>取景摄影</span>
                   <span className="text-[10px] text-white/45">{viewfinder ? '开' : '关'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetView()
+                    onToolsOpenChange(false)
+                  }}
+                  className="flex items-center justify-between rounded-xl px-3 py-2 text-left font-serif text-[12px] text-white/85 transition hover:bg-white/[0.06] hover:text-signal"
+                >
+                  <span>⟲ 重置视角</span>
                 </button>
                 <button
                   type="button"

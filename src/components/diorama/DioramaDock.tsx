@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { DioramaMood } from '../../scenes/diorama/types'
 import { MOOD_OPTIONS } from './dioramaOptions'
 
@@ -46,7 +47,10 @@ export function DioramaDock({
   onToggleRiding,
   onToggleFlowPaused,
 }: DioramaDockProps) {
+  const [mobileTimeOpen, setMobileTimeOpen] = useState(false)
   if (pendingShot || albumOpen) return null
+
+  const formattedHour = `${String(Math.floor(timeHour)).padStart(2, '0')}:${String(Math.round((timeHour % 1) * 60) % 60).padStart(2, '0')}`
 
   return (
     <div
@@ -54,6 +58,33 @@ export function DioramaDock({
         isCinemaHidden ? 'opacity-0' : 'opacity-100'
       }`}
     >
+      {mobileTimeOpen && (
+        <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-white/16 bg-[#060a14]/88 px-3.5 py-2 shadow-xl backdrop-blur-2xl sm:hidden">
+          <input
+            type="range"
+            min={5}
+            max={23.5}
+            step={0.1}
+            value={timeHour}
+            aria-label="移动端 24 小时太阳时刻"
+            onChange={(e) => {
+              onTimeChange(Number(e.target.value))
+            }}
+            className="h-1.5 w-32 cursor-pointer accent-[#f2c28b]"
+          />
+          <span className="w-9 font-mono text-[10.5px] text-white/75">{formattedHour}</span>
+          <button
+            type="button"
+            aria-pressed={flowPaused}
+            onClick={() => onToggleFlowPaused()}
+            className={`rounded-full px-2 py-0.5 font-serif text-[11px] ${
+              flowPaused ? 'bg-sky-400/20 text-sky-200' : 'text-white/75'
+            }`}
+          >
+            {flowPaused ? '▶ 继续' : '⏸ 定格'}
+          </button>
+        </div>
+      )}
       {!walkMode && (
         <button
           type="button"
@@ -77,6 +108,8 @@ export function DioramaDock({
             <button
               key={option.id}
               type="button"
+              aria-label={option.label}
+              title={option.label}
               onClick={() => {
                 onMoodChange(option.id)
               }}
@@ -90,6 +123,17 @@ export function DioramaDock({
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setMobileTimeOpen((prev) => !prev)}
+          aria-expanded={mobileTimeOpen}
+          className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10.5px] transition sm:hidden ${
+            mobileTimeOpen ? 'bg-signal/22 text-signal' : 'text-white/72 hover:text-white'
+          }`}
+        >
+          {formattedHour}
+        </button>
 
         <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
           <input

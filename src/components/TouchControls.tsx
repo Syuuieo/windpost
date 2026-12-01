@@ -90,16 +90,58 @@ function Stick({ label, hint, onChange }: StickProps) {
 
 interface TouchControlsProps {
   visible: boolean
+  flightMode?: boolean
   onMove: (x: number, y: number) => void
   onLook: (x: number, y: number) => void
+  onFlightVertical?: (dir: -1 | 0 | 1) => void
 }
 
-export function TouchControls({ visible, onMove, onLook }: TouchControlsProps) {
+export function TouchControls({
+  visible,
+  flightMode = false,
+  onMove,
+  onLook,
+  onFlightVertical,
+}: TouchControlsProps) {
   if (!visible) return null
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+6.5rem)] z-[45] flex items-end justify-between px-4 landscape:bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.5rem)]">
       <Stick label="移动摇杆" hint="移动" onChange={onMove} />
-      <Stick label="视角摇杆" hint="视角" onChange={onLook} />
+      <div className="flex flex-col items-center gap-2">
+        {flightMode && onFlightVertical && (
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/15 bg-[#080d1a]/65 px-2 py-1 backdrop-blur-md">
+            <button
+              type="button"
+              aria-label="上升"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                onFlightVertical(1)
+              }}
+              onPointerUp={() => onFlightVertical(0)}
+              onPointerCancel={() => onFlightVertical(0)}
+              onPointerLeave={() => onFlightVertical(0)}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs font-medium text-white/85 active:bg-amber-300/30"
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              aria-label="下降"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                onFlightVertical(-1)
+              }}
+              onPointerUp={() => onFlightVertical(0)}
+              onPointerCancel={() => onFlightVertical(0)}
+              onPointerLeave={() => onFlightVertical(0)}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/10 text-xs font-medium text-white/85 active:bg-amber-300/30"
+            >
+              ↓
+            </button>
+          </div>
+        )}
+        <Stick label="视角摇杆" hint="视角" onChange={onLook} />
+      </div>
     </div>
   )
 }

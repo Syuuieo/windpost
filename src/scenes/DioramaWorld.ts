@@ -301,6 +301,7 @@ export class DioramaWorld {
   private orbitBaseFov = 40
   private walkMode = true
   private flightMode = false
+  private flightVertical: -1 | 0 | 1 = 0
   private flightRoll = 0
   private lastSpaceTime = 0
   private moveAxis = { x: 0, y: 0 }
@@ -689,6 +690,28 @@ export class DioramaWorld {
     this.moveAxis.y = 0
     this.lookAxis.x = 0
     this.lookAxis.y = 0
+    this.flightVertical = 0
+  }
+
+  setFlightVertical(dir: -1 | 0 | 1) {
+    this.flightVertical = dir
+  }
+
+  getEncounterMarkers(): { id: string; title: string; x: number; z: number; done: boolean }[] {
+    const meta = sceneManifest(this.sceneId)
+    return meta.encounters
+      .map((enc) => {
+        const pos = this.encounterFocusMap.get(enc.id)
+        if (!pos) return null
+        return {
+          id: enc.id,
+          title: enc.title,
+          x: pos.x,
+          z: pos.z,
+          done: this.discoveredEncounters.has(enc.id),
+        }
+      })
+      .filter((item): item is { id: string; title: string; x: number; z: number; done: boolean } => item !== null)
   }
 
   setWalkMode(enabled: boolean) {
@@ -1983,7 +2006,11 @@ export class DioramaWorld {
       rightInputForRoll = input.right
 
       if (this.flightMode) {
-        stepFlight(this.walkTargetPos, this.walkYaw, this.walkPitch, input, dt)
+        const flightInput =
+          this.flightVertical === 0
+            ? input
+            : { ...input, up: Math.max(-1, Math.min(1, input.up + this.flightVertical)) }
+        stepFlight(this.walkTargetPos, this.walkYaw, this.walkPitch, flightInput, dt)
       } else if (this.ridingMode && this.rideAnchorFn) {
         if (input.fwd !== 0 || input.right !== 0 || this.keysPressed.has('Escape')) {
           this.setRidingMode(false)

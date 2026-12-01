@@ -19,11 +19,22 @@ export interface GlobeBeacon {
   origin: 'cloud' | 'local' | 'seed'
   featured?: boolean
   accent?: string
+  count?: number
+}
+
+export interface GlobeCameraSnapshot {
+  quat: [number, number, number, number]
+  zoom: number
 }
 
 export interface EarthRadioGlobeHandle {
   focusCity: (cityId: string) => void
   triggerGlobalPulse: () => void
+  zoomIn: () => void
+  zoomOut: () => void
+  resetNorth: () => void
+  setAutoRotate: (paused: boolean) => void
+  getCameraSnapshot: () => GlobeCameraSnapshot | null
 }
 
 interface EarthRadioGlobeProps {
@@ -31,8 +42,12 @@ interface EarthRadioGlobeProps {
   selectedId: string | null
   onSelect: (beacon: GlobeBeacon) => void
   onHover?: (beacon: GlobeBeacon | null) => void
+  onHoverCore?: (hovered: boolean) => void
   cutaway?: boolean
+  realTimeSun?: boolean
   onSelectCore?: () => void
+  initialCamera?: GlobeCameraSnapshot | null
+  onCameraChange?: (snap: GlobeCameraSnapshot) => void
   className?: string
 }
 
@@ -54,6 +69,17 @@ interface MarkerApi {
 const GLOBE_RADIUS = 1.56
 const PULSE_DURATION = 1.8
 const SUN_DIRECTION = new THREE.Vector3(0.91, 0.24, 0.34).normalize()
+
+function computeUtcSunDirection(now = new Date()): THREE.Vector3 {
+  const utcHours =
+    now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600
+  // At 12:00 UTC the subsolar point is at 0° longitude; 15° per hour westward.
+  const subsolarLonDeg = (12 - utcHours) * 15
+  const startOfYear = Date.UTC(now.getUTCFullYear(), 0, 0)
+  const dayOfYear = Math.floor((now.getTime() - startOfYear) / 86_400_000)
+  const declinationDeg = 23.44 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81))
+  return latLonToVector(declinationDeg, subsolarLonDeg, 1).normalize()
+}
 
 function drawSmoothPolygon(
   ctx: CanvasRenderingContext2D,
@@ -1179,7 +1205,19 @@ function labelOffsetFor(city: string): [number, number, number] {
 
 export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobeProps>(
   function EarthRadioGlobe(
-    { beacons, selectedId, onSelect, onHover, cutaway = false, onSelectCore, className },
+    {
+      beacons,
+      selectedId,
+      onSelect,
+      onHover,
+      onHoverCore,
+      cutaway = false,
+      realTimeSun = true,
+      onSelectCore,
+      initialCamera = null,
+      onCameraChange,
+      className,
+    },
     ref,
   ) {
     const hostRef = useRef<HTMLDivElement>(null)
@@ -1187,13 +1225,22 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
     const beaconsRef = useRef(beacons)
     const selectRef = useRef(onSelect)
     const hoverRef = useRef(onHover)
+    const hoverCoreRef = useRef(onHoverCore)
     const cutawayRef = useRef(cutaway)
+    const realTimeSunRef = useRef(realTimeSun)
     const selectCoreRef = useRef(onSelectCore)
+    const initialCameraRef = useRef(initialCamera)
+    const cameraChangeRef = useRef(onCameraChange)
     const apiRef = useRef<{
       focus: (id: string) => boolean
       pulse: () => void
       focusCutaway: () => void
       updateBeacons: (nextBeacons: GlobeBeacon[]) => void
+      zoomBy: (delta: number) => void
+      resetNorth: () => void
+      setAutoRotate: (paused: boolean) => void
+      getCameraSnapshot: () => GlobeCameraSnapshot
+      syncSun: (useRealTime: boolean) => void
     } | null>(null)
     const [webglFailed, setWebglFailed] = useState(false)
 
@@ -1202,8 +1249,15 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       beaconsRef.current = beacons
       selectRef.current = onSelect
       hoverRef.current = onHover
+      hoverCoreRef.current = onHoverCore
       selectCoreRef.current = onSelectCore
-    }, [beacons, onHover, onSelect, onSelectCore, selectedId])
+      cameraChangeRef.current = onCameraChange
+    }, [beacons, onCameraChange, onHover, onHoverCore, onSelect, onSelectCore, selectedId])
+
+    useEffect(() => {
+      realTimeSunRef.current = realTimeSun
+      apiRef.current?.syncSun(realTimeSun)
+    }, [realTimeSun])
 
     useEffect(() => {
       const wasCutaway = cutawayRef.current
@@ -1216,7 +1270,10 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
     const beaconKey = useMemo(
       () =>
         beacons
-          .map((beacon) => `${beacon.id}:${beacon.heat}:${beacon.origin}:${beacon.featured ? '1' : '0'}`)
+          .map(
+            (beacon) =>
+              `${beacon.id}:${beacon.heat}:${beacon.origin}:${beacon.featured ? '1' : '0'}:${beacon.count ?? 1}`,
+          )
           .join('|'),
       [beacons],
     )
@@ -1234,6 +1291,21 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         },
         triggerGlobalPulse() {
           apiRef.current?.pulse()
+        },
+        zoomIn() {
+          apiRef.current?.zoomBy(-0.14)
+        },
+        zoomOut() {
+          apiRef.current?.zoomBy(0.14)
+        },
+        resetNorth() {
+          apiRef.current?.resetNorth()
+        },
+        setAutoRotate(paused: boolean) {
+          apiRef.current?.setAutoRotate(paused)
+        },
+        getCameraSnapshot() {
+          return apiRef.current?.getCameraSnapshot() ?? null
         },
       }),
       [],
@@ -1661,9 +1733,11 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           group.add(hit)
           hitMeshes.push(hit)
 
+          const labelText =
+            beacon.count && beacon.count > 1 ? `${beacon.label} · ${beacon.count}` : beacon.label
           const labelMaterial = new THREE.SpriteMaterial({
             map: makeLabelTexture(
-              beacon.label,
+              labelText,
               featured ? 'rgba(255, 248, 232, 0.98)' : 'rgba(224, 236, 255, 0.92)',
               featured,
             ),
@@ -1745,15 +1819,36 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       updateBeacons(activeBeacons)
 
       let baseZ = 4.75
-      let zoom = 1
-      let targetZoom = 1
+      const initialCam = initialCameraRef.current
+      if (initialCam) {
+        globe.quaternion.set(
+          initialCam.quat[0],
+          initialCam.quat[1],
+          initialCam.quat[2],
+          initialCam.quat[3],
+        ).normalize()
+      }
+      let zoom = initialCam?.zoom ?? 1
+      let targetZoom = initialCam?.zoom ?? 1
       let autoPauseUntil = 0
+      let autoRotatePaused = false
       let focusTarget: THREE.Quaternion | null = null
       let disposed = false
       let pulseStart = -999
       let pulseQueued = false
       let arcPhase = 0
       let cutawayVal = cutawayRef.current ? 1 : 0
+      const dragEuler = new THREE.Euler(0, 0, 0, 'YXZ')
+      const localPickPt = new THREE.Vector3()
+
+      const syncSun = (useRealTime: boolean) => {
+        const dir = useRealTime ? computeUtcSunDirection() : SUN_DIRECTION
+        sunLight.position.copy(dir).multiplyScalar(9.5)
+        surfaceMaterial.uniforms.uSunDir.value.copy(dir)
+        cloudMaterial.uniforms.uSunDir.value.copy(dir)
+        atmosphereMaterial.uniforms.uSunDir.value.copy(dir)
+      }
+      syncSun(realTimeSunRef.current)
 
       const pointer = { down: false, id: -1, lastX: 0, lastY: 0, moved: 0 }
       const activePointers = new Map<number, { x: number; y: number }>()
@@ -1770,9 +1865,23 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1
         raycaster.setFromCamera(pointerNdc, camera)
         if (cutawayVal > 0.35) {
-          const coreHits = raycaster.intersectObject(coreHitMesh, false)
-          if (coreHits.length && coreHits[0].object.userData.coreClick) {
-            return '__core__'
+          const cutX = 1.05 + (0.02 - 1.05) * cutawayVal
+          const cutY = 1.05 + (-0.15 - 1.05) * cutawayVal
+          const cutZ = 1.05 + (0.02 - 1.05) * cutawayVal
+          const surfaceHits = raycaster.intersectObject(surface, false)
+          const firstSurface = surfaceHits[0]
+          const hitCutOpening =
+            !firstSurface ||
+            (() => {
+              localPickPt.copy(firstSurface.point)
+              globe.worldToLocal(localPickPt)
+              return localPickPt.x > cutX && localPickPt.y > cutY && localPickPt.z > cutZ
+            })()
+          if (hitCutOpening) {
+            const coreHits = raycaster.intersectObject(coreHitMesh, false)
+            if (coreHits.length && coreHits[0].object.userData.coreClick) {
+              return '__core__'
+            }
           }
         }
         const visibleHits = hitMeshes.filter((mesh) => mesh.parent?.visible !== false)
@@ -1797,7 +1906,41 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         pulseQueued = true
       }
 
-      apiRef.current = { focus, pulse, focusCutaway, updateBeacons }
+      const getCameraSnapshot = (): GlobeCameraSnapshot => ({
+        quat: [globe.quaternion.x, globe.quaternion.y, globe.quaternion.z, globe.quaternion.w],
+        zoom: targetZoom,
+      })
+
+      const zoomBy = (delta: number) => {
+        targetZoom = clamp(targetZoom + delta, 0.58, 1.55)
+        cameraChangeRef.current?.(getCameraSnapshot())
+      }
+
+      const resetNorth = () => {
+        focusTarget = targetQuaternionFor(22, 105)
+        targetZoom = 1
+        autoPauseUntil = performance.now() + 6000
+        cameraChangeRef.current?.({
+          quat: [focusTarget.x, focusTarget.y, focusTarget.z, focusTarget.w],
+          zoom: 1,
+        })
+      }
+
+      const setAutoRotate = (paused: boolean) => {
+        autoRotatePaused = paused
+      }
+
+      apiRef.current = {
+        focus,
+        pulse,
+        focusCutaway,
+        updateBeacons,
+        zoomBy,
+        resetNorth,
+        setAutoRotate,
+        getCameraSnapshot,
+        syncSun,
+      }
 
       const onPointerDown = (event: PointerEvent) => {
         activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
@@ -1825,7 +1968,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         if (activePointers.size === 2 && pinchStart > 0) {
           const [a, b] = [...activePointers.values()]
           const distance = Math.hypot(a.x - b.x, a.y - b.y)
-          targetZoom = clamp(pinchZoom * (pinchStart / Math.max(1, distance)), 0.72, 1.32)
+          targetZoom = clamp(pinchZoom * (pinchStart / Math.max(1, distance)), 0.58, 1.55)
           return
         }
         if (pointer.down && event.pointerId === pointer.id) {
@@ -1834,15 +1977,18 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           pointer.lastX = event.clientX
           pointer.lastY = event.clientY
           pointer.moved += Math.abs(dx) + Math.abs(dy)
-          const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * 0.006)
-          const pitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * 0.005)
-          globe.quaternion.premultiply(yaw).premultiply(pitch)
+          dragEuler.setFromQuaternion(globe.quaternion, 'YXZ')
+          dragEuler.y += dx * 0.006
+          dragEuler.x = clamp(dragEuler.x + dy * 0.005, -1.36, 1.36)
+          dragEuler.z = 0
+          globe.quaternion.setFromEuler(dragEuler)
           return
         }
         const hit = pick(event.clientX, event.clientY)
         if (hit !== hoverId) {
           hoverId = hit
           renderer.domElement.style.cursor = hit ? 'pointer' : 'grab'
+          hoverCoreRef.current?.(hit === '__core__')
           const hoveredBeacon =
             hit && hit !== '__core__' ? activeBeacons.find((item) => item.id === hit) ?? null : null
           hoverRef.current?.(hoveredBeacon)
@@ -1852,6 +1998,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       const onPointerLeave = () => {
         if (hoverId !== null) {
           hoverId = null
+          hoverCoreRef.current?.(false)
           hoverRef.current?.(null)
         }
       }
@@ -1877,11 +2024,13 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             }
           }
         }
+        cameraChangeRef.current?.(getCameraSnapshot())
       }
 
       const onWheel = (event: WheelEvent) => {
         event.preventDefault()
-        targetZoom = clamp(targetZoom + Math.sign(event.deltaY) * 0.045, 0.72, 1.32)
+        targetZoom = clamp(targetZoom + Math.sign(event.deltaY) * 0.055, 0.58, 1.55)
+        cameraChangeRef.current?.(getCameraSnapshot())
       }
 
       const onResize = () => {
@@ -2004,7 +2153,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             globe.quaternion.copy(focusTarget)
             focusTarget = null
           }
-        } else if (!pointer.down && performance.now() > autoPauseUntil) {
+        } else if (!pointer.down && !autoRotatePaused && performance.now() > autoPauseUntil) {
           tempQuat.setFromAxisAngle(worldUp, dt * (cutawayRef.current ? 0.045 : 0.115))
           globe.quaternion.premultiply(tempQuat)
         }
@@ -2024,8 +2173,9 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             marker.localDir.x > cutX - 0.02 &&
             marker.localDir.y > cutY - 0.02 &&
             marker.localDir.z > cutZ - 0.02
-          marker.group.visible = !insideCutOctant
-          if (insideCutOctant) return
+          marker.group.visible = true
+          const radialLift = insideCutOctant ? 1.004 + cutawayVal * 0.14 : 1.004
+          marker.group.position.copy(marker.localDir).multiplyScalar(GLOBE_RADIUS * radialLift)
 
           const featured = Boolean(marker.beacon.featured)
           const selected = selectedRef.current === marker.beacon.id
@@ -2051,16 +2201,16 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             (active ? 0.78 : featured ? 0.46 + breathe * 0.3 : 0.24 + breathe * 0.2) + pulseBoost * 0.42,
           )
           marker.ring.scale.setScalar((featured ? 0.96 : 0.78) + breathe * 0.26 + (active ? 0.18 : 0) + pulseBoost * 0.48)
-          marker.labelMaterial.opacity = active ? 1 : featured ? 0.94 : 0.84
+          const world = marker.group.getWorldPosition(tempPos).normalize()
+          const frontFeatured = featured && world.z > 0.35
+          marker.labelMaterial.opacity = active ? 1 : frontFeatured ? 0.74 : 0.84
           const labelScaleBoost = 1 + (marker.hoverScale - 1) * 0.55
           marker.label.scale.set(
             (featured ? 0.42 : 0.34) * labelScaleBoost,
             (featured ? 0.105 : 0.085) * labelScaleBoost,
             1,
           )
-          const world = marker.group.getWorldPosition(tempPos).normalize()
-          // Keep the globe uncluttered: labels appear on hover/selection; pins carry the map.
-          marker.label.visible = (active || hovered) && world.z > -0.34
+          marker.label.visible = ((active || hovered) && world.z > -0.34) || frontFeatured
           marker.ring.visible = world.z > -0.16
         })
 
@@ -2082,6 +2232,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
 
       return () => {
         disposed = true
+        cameraChangeRef.current?.(getCameraSnapshot())
         document.removeEventListener('visibilitychange', onVisibilityChange)
         renderer.setAnimationLoop(null)
         timer.dispose()

@@ -13,7 +13,11 @@ import {
   type DioramaProgressSnapshot,
   type DioramaWeather,
 } from '../scenes/DioramaWorld'
-import { CURATED_DIORAMA_SCENES } from '../scenes/diorama/types'
+import {
+  CURATED_DIORAMA_SCENES,
+  type DioramaFilter,
+  type DioramaZoomPreset,
+} from '../scenes/diorama/types'
 import {
   deleteAlbumEntry,
   loadAlbum,
@@ -36,6 +40,11 @@ import type { StoryRelayState } from '../utils/storyRelay'
 import type { ChimeTimbre } from './prologue/WindChimeHarp'
 import { DioramaAlbumOverlay, DioramaPhotoComposer, type DioramaAlbumCategory } from './diorama/DioramaAlbumOverlays'
 import { DioramaCameraOverlay } from './diorama/DioramaCameraOverlay'
+import {
+  DioramaCompassBar,
+  type CompassEncounterMarker,
+  type DioramaCompassHandle,
+} from './diorama/DioramaCompassBar'
 import { DioramaContextFallback } from './diorama/DioramaContextFallback'
 import { DioramaDock } from './diorama/DioramaDock'
 import { EchoTokenBubble } from './diorama/EchoTokenBubble'
@@ -119,8 +128,12 @@ export function DioramaExperience({
   const [handledDiveNonce, setHandledDiveNonce] = useState(diveNonce ?? 0)
   const soundOn = !albumPreview
   const [viewfinder, setViewfinder] = useState(false)
+  const [zoomPreset, setZoomPreset] = useState<DioramaZoomPreset>('standard')
+  const [photoFilter, setPhotoFilter] = useState<DioramaFilter>('none')
   const [shutterFlash, setShutterFlash] = useState(false)
   const [contextLost, setContextLost] = useState(false)
+  const [encounterMarkers, setEncounterMarkers] = useState<CompassEncounterMarker[]>([])
+  const compassRef = useRef<DioramaCompassHandle | null>(null)
   const [echoLayer, setEchoLayer] = useState<{ sceneId: DioramaSceneId | null; tokens: EchoTokenPayload[] }>({
     sceneId: null,
     tokens: [],
@@ -391,12 +404,16 @@ export function DioramaExperience({
           const nextStamps = markDioramaStamp(snap.sceneId)
           setStamps(nextStamps)
         }
+        setEncounterMarkers(worldRef.current?.getEncounterMarkers() ?? [])
       },
       (lost) => setContextLost(lost),
       {
         bloomEnabled: !flashSafeRef.current,
         quality,
-        onPlayerPose: (x, z, yaw, y) => spatialAudioRef.current?.updatePose(x, z, yaw, y),
+        onPlayerPose: (x, z, yaw, y) => {
+          spatialAudioRef.current?.updatePose(x, z, yaw, y)
+          compassRef.current?.updatePose(x, z, yaw, y)
+        },
         onEchoToken: (event) => {
           setEchoBubble({ id: event.id, message: event.message, createdAt: event.createdAt })
         },
@@ -406,7 +423,7 @@ export function DioramaExperience({
           if (mode === 'flight') {
             showToast(
               isCoarsePointer()
-                ? `已御风起飞「${activeMetaRef.current.short}」· 左摇杆移动 · 右摇杆转向`
+                ? `已御风起飞「${activeMetaRef.current.short}」· 左摇杆移动 · 右摇杆转向 · ↑↓ 升降`
                 : `已御风起飞「${activeMetaRef.current.short}」· WASD 飞行 · Space/R 攀升 · Q 下降 · F 降落`,
               3200,
             )
@@ -417,7 +434,12 @@ export function DioramaExperience({
         onRideChange: (isRiding: boolean) => {
           setRiding(isRiding)
           if (isRiding) {
-            showToast('已登上游船甲板 · 拖拽 360° 环顾 · WASD 下船', 3000)
+            showToast(
+              isCoarsePointer()
+                ? '已登上游船甲板 · 拖拽 360° 环顾 · 摇杆或点击下船'
+                : '已登上游船甲板 · 拖拽 360° 环顾 · WASD 下船',
+              3000,
+            )
           }
         },
       },
@@ -665,6 +687,19 @@ export function DioramaExperience({
     worldRef.current?.setLookAxis(x, y)
   }, [])
 
+  const handleFlightVertical = useCallback((dir: -1 | 0 | 1) => {
+    worldRef.current?.setFlightVertical(dir)
+  }, [])
+
+  const handleGuideNext = useCallback(() => {
+    const hint = worldRef.current?.focusNextEncounter()
+    if (hint) {
+      showToast(hint, 3200)
+    } else {
+      showToast('本城奇遇已全部点亮', 2400)
+    }
+  }, [showToast])
+
   const handleTriggerEncounter = (goalId: string) => {
     if (soundOn && !muted) void mixer.ensure()
     worldRef.current?.triggerEncounterById(goalId)
@@ -684,7 +719,7 @@ export function DioramaExperience({
   }
 
   const takePhoto = () => {
-    const dataUrl = worldRef.current?.captureFrame('none')
+    const dataUrl = worldRef.current?.captureFrame(photoFilter)
     if (!dataUrl) {
       showToast('画面正在渲染，请稍后再按快门')
       return
@@ -794,6 +829,16 @@ export function DioramaExperience({
       {/* 全屏沉浸奇境 3D 场景 */}
       <div
         ref={hostRef}
+        style={
+          viewfinder && photoFilter !== 'none'
+            ? {
+                filter:
+                  photoFilter === 'warm'
+                    ? 'sepia(0.18) saturate(1.18) brightness(1.03)'
+                    : 'contrast(1.1) saturate(0.86) brightness(0.96)',
+              }
+            : undefined
+        }
         className="absolute inset-0 transition-[filter] duration-300"
       />
 
@@ -805,6 +850,21 @@ export function DioramaExperience({
         isCinemaHidden={isCinemaHidden}
         city={activeMeta.city}
         mood={mood}
+        zoomPreset={zoomPreset}
+        photoFilter={photoFilter}
+        onZoomChange={(preset) => {
+          setZoomPreset(preset)
+          worldRef.current?.setZoomPreset(preset)
+        }}
+        onFilterChange={setPhotoFilter}
+      />
+
+      <DioramaCompassBar
+        ref={compassRef}
+        visible={immersive && walkMode && !isCinemaHidden && !pendingShot && !albumOpen}
+        flightMode={flightMode}
+        markers={encounterMarkers}
+        echoCount={echoLayer.tokens.length}
       />
 
       <DioramaImmersiveChrome
@@ -858,8 +918,20 @@ export function DioramaExperience({
           showToast(`已抵达${vantageLabel}`, 2600)
         }}
         viewfinder={viewfinder}
-        onToggleViewfinder={() => setViewfinder((value) => !value)}
+        onToggleViewfinder={() =>
+          setViewfinder((value) => {
+            const next = !value
+            if (next && coarsePointer) {
+              showToast('取景框已开启 · 虚拟摇杆暂隐 · 点击「拍下纪念」留念', 2400)
+            }
+            return next
+          })
+        }
         onToggleCinema={handleToggleCinema}
+        onResetView={() => {
+          worldRef.current?.resetView()
+          showToast('已重置视角', 1800)
+        }}
       />
 
       <DioramaFloatingHarp
@@ -876,6 +948,7 @@ export function DioramaExperience({
         isCinemaHidden={isCinemaHidden}
         immersive={immersive}
         walkMode={walkMode}
+        flightMode={flightMode}
         pendingShot={Boolean(pendingShot)}
         albumOpen={albumOpen}
         sceneId={sceneId}
@@ -883,8 +956,10 @@ export function DioramaExperience({
         progress={progress}
         touchControlsVisible={touchControlsVisible}
         onTriggerEncounter={handleTriggerEncounter}
+        onGuideNext={handleGuideNext}
         onTouchMove={handleTouchMove}
         onTouchLook={handleTouchLook}
+        onFlightVertical={handleFlightVertical}
       />
 
       {echoBubble && !albumOpen && !pendingShot && (

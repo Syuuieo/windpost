@@ -11,6 +11,9 @@ import { getCityWhisper } from '../utils/storyRelay'
 import { PostcardPreviewModal } from './PostcardPreviewModal'
 import { VisionViewport3D } from './VisionViewport3D'
 
+import type { DioramaSceneId } from '../services/albumStorage'
+import { WALKABLE_CITY_SCENE } from '../utils/radioEntry'
+
 interface SignalViewerProps {
   signal: RadioSignal
   muted: boolean
@@ -18,6 +21,7 @@ interface SignalViewerProps {
   onHeartsChange?: (code: string, hearts: number) => void
   onEchoesChange?: (code: string, echoes: VisionEcho[]) => void
   onCityResonate?: (city: string) => void
+  onEnterWorld?: (sceneId: DioramaSceneId) => void
   onStep?: (delta: number) => void
   onDeleted?: (code: string) => void
   position?: { index: number; total: number }
@@ -62,6 +66,7 @@ export function SignalViewer({
   onHeartsChange,
   onEchoesChange,
   onCityResonate,
+  onEnterWorld,
   onStep,
   onDeleted,
   position,
@@ -318,6 +323,20 @@ export function SignalViewer({
         )}
 
         <div className="flex shrink-0 items-center gap-2">
+          {WALKABLE_CITY_SCENE[packet.city] && onEnterWorld && (
+            <button
+              type="button"
+              onClick={() => {
+                const targetScene = WALKABLE_CITY_SCENE[packet.city]
+                if (!targetScene) return
+                onClose()
+                onEnterWorld(targetScene)
+              }}
+              className="flex h-9 items-center gap-1.5 rounded-full border border-signal/55 bg-signal/16 px-3 font-serif text-[12px] text-signal transition hover:bg-signal hover:text-[#170f07]"
+            >
+              <span>走进奇境 →</span>
+            </button>
+          )}
           {own && (
             <button
               type="button"
