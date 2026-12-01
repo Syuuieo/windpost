@@ -190,18 +190,20 @@ export function VisionViewport3D({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const apiRef = useRef<SceneApi | null>(null)
   const pausedRef = useRef(paused)
-  pausedRef.current = paused
-
   const packetRef = useRef(packet)
-  packetRef.current = packet
   const photoFilterRef = useRef(photoFilterCss)
-  photoFilterRef.current = photoFilterCss
   const addFocusRef = useRef(onAddFocus)
-  addFocusRef.current = onAddFocus
   const selectFocusRef = useRef(onSelectFocus)
-  selectFocusRef.current = onSelectFocus
   const heartbeatRef = useRef(onHeartbeat)
-  heartbeatRef.current = onHeartbeat
+
+  useEffect(() => {
+    pausedRef.current = paused
+    packetRef.current = packet
+    photoFilterRef.current = photoFilterCss
+    addFocusRef.current = onAddFocus
+    selectFocusRef.current = onSelectFocus
+    heartbeatRef.current = onHeartbeat
+  }, [paused, packet, photoFilterCss, onAddFocus, onSelectFocus, onHeartbeat])
 
   const gyroDeltaRef = useRef({ x: 0, y: 0 })
   const [gyroState, setGyroState] = useState<'idle' | 'on' | 'denied'>('idle')
@@ -222,6 +224,7 @@ export function VisionViewport3D({
   const playPropsRef = useRef(false)
   const interactCbRef = useRef(onSceneInteract)
   const sentTimerRef = useRef<number | null>(null)
+  const heartbeatResetRef = useRef<number | null>(null)
   const holdTimerRef = useRef<number | null>(null)
   const holdStartRef = useRef(0)
   const holdingRef = useRef(false)
@@ -263,6 +266,7 @@ export function VisionViewport3D({
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
     } catch {
+      setContextLost(true)
       setImageReady(true)
       return
     }
@@ -786,6 +790,10 @@ export function VisionViewport3D({
 
     return () => {
       disposed = true
+      if (heartbeatResetRef.current !== null) {
+        window.clearTimeout(heartbeatResetRef.current)
+        heartbeatResetRef.current = null
+      }
       canvasRef.current = null
       apiRef.current = null
       renderer.setAnimationLoop(null)
@@ -897,6 +905,11 @@ export function VisionViewport3D({
     setHold(0)
     apiRef.current?.setHoldLevel(0)
     setHeartbeatAt(Date.now())
+    if (heartbeatResetRef.current !== null) window.clearTimeout(heartbeatResetRef.current)
+    heartbeatResetRef.current = window.setTimeout(() => {
+      setHeartbeatAt(0)
+      heartbeatResetRef.current = null
+    }, 950)
     setSent(true)
     apiRef.current?.triggerPulse()
     const maybeBpm = heartbeatRef.current()

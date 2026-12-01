@@ -399,10 +399,11 @@ export async function getRadioSignal(code: string): Promise<RadioSignal | null> 
   const localStored = readStored().find((item) => item.code.toUpperCase() === normalized)
   if (isSeedCode(normalized)) {
     await ensureSeedPainter()
-    return getSeedSignal(normalized)
+    const seed = getSeedSignal(normalized)
+    return seed ? applyLocalBoost(seed) : null
   }
   if (localStored && (typeof navigator === 'undefined' || navigator.onLine === false)) {
-    return hydrateStoredSignal(localStored)
+    return applyLocalBoost(await hydrateStoredSignal(localStored))
   }
   try {
     const data = await requestJson<unknown>(`${API_BASE}/${encodeURIComponent(normalized)}`, undefined, TIMEOUT_SIGNAL)
@@ -411,8 +412,9 @@ export async function getRadioSignal(code: string): Promise<RadioSignal | null> 
   } catch {
     /* 云端不可用时读取本机封存的视野 */
   }
-  if (localStored) return hydrateStoredSignal(localStored)
-  return getSeedSignal(normalized)
+  if (localStored) return applyLocalBoost(await hydrateStoredSignal(localStored))
+  const fallbackSeed = getSeedSignal(normalized)
+  return fallbackSeed ? applyLocalBoost(fallbackSeed) : null
 }
 
 export async function publishRadioSignal(packet: VisionPacket, visibility: VisionVisibility): Promise<PublishResult> {
@@ -507,9 +509,15 @@ export async function sendRadioHeartbeat(
     }
     store[normalized] = next
     writeHeartStore(store)
+    const localStored = readStored().find((item) => item.code.toUpperCase() === normalized)
+    const baseEchoes = localStored?.echoes ?? getSeedSignal(normalized)?.echoes ?? []
+    const mergedById = new Map<string, VisionEcho>()
+    for (const item of [...baseEchoes, ...next.echoes]) {
+      mergedById.set(item.id, item)
+    }
     return {
       hearts: baseHearts + 1,
-      echoes: sortEchoes(next.echoes),
+      echoes: sortEchoes([...mergedById.values()]),
       source: 'local',
     }
   }

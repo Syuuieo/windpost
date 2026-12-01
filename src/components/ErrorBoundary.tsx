@@ -30,7 +30,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   private backToRadio = () => {
-    window.location.assign(`${window.location.pathname}${window.location.search}#/radio`)
+    this.setState({ failed: false })
+    this.props.onReset?.()
+    window.location.hash = '#/radio'
   }
 
   render() {

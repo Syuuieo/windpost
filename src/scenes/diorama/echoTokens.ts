@@ -24,7 +24,7 @@ const SCENE_ECHO_ANCHORS: Partial<Record<DioramaSceneId, EchoAnchor[]>> = {
   giza: [
     { x: 5.4, z: 12.2 },
     { x: 5.2, z: 8.35 },
-    { x: -14.2, z: 1.8 },
+    { x: -4.2, z: 9.2 },
   ],
   kyoto: [
     { x: -11.6, z: 8.8 },

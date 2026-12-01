@@ -115,14 +115,19 @@ export function SettingsDrawer({
   onOpenAdmin,
 }: SettingsDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  const onCloseRef = useRef(onClose)
   const journey = useJourney()
   const [clearArmed, setClearArmed] = useState(false)
   const [clearedNote, setClearedNote] = useState<string | null>(null)
 
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
   const handleClose = () => {
     setClearArmed(false)
     setClearedNote(null)
-    onClose()
+    onCloseRef.current()
   }
 
   useEffect(() => {
@@ -132,12 +137,12 @@ export function SettingsDrawer({
       if (event.key === 'Escape') {
         setClearArmed(false)
         setClearedNote(null)
-        onClose()
+        onCloseRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 

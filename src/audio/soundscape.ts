@@ -259,7 +259,7 @@ export class Soundscape {
   }
 
   waterSplash(strength = 1) {
-    if (!this.ctx || !this.noise || !this.sfx || !this.reverbSend) return
+    if (!this.ctx || !this.noise || !this.sfx || !this.reverbSend || this.muted) return
     const ctx = this.ctx
     const t = ctx.currentTime + 0.01
     const source = ctx.createBufferSource()
@@ -306,7 +306,7 @@ export class Soundscape {
   }
 
   playChimeNote(freq: number, timbre: 'bell' | 'piano' = 'bell') {
-    if (!this.ctx || !this.sfx || !this.reverbSend || this.muted || !this.active) return
+    if (!this.ctx || !this.sfx || !this.reverbSend || this.muted) return
     if (!Number.isFinite(freq) || freq <= 0) return
     const ctx = this.ctx
     const sfx = this.sfx
@@ -752,7 +752,7 @@ export class Soundscape {
   }
 
   playChime(freqs: number[] = [523.25, 659.25, 783.99], level = 0.12, duration = 3.4) {
-    if (!this.ctx || !this.sfx || !this.reverbSend) return
+    if (!this.ctx || !this.sfx || !this.reverbSend || this.muted) return
     const ctx = this.ctx
     const sfx = this.sfx
     const reverbSend = this.reverbSend
@@ -792,7 +792,7 @@ export class Soundscape {
   }
 
   staticBurst() {
-    if (!this.ctx || !this.noise || !this.sfx || !this.reverbSend) return
+    if (!this.ctx || !this.noise || !this.sfx || !this.reverbSend || this.muted) return
     const ctx = this.ctx
     const t = ctx.currentTime
     const source = ctx.createBufferSource()
@@ -815,7 +815,7 @@ export class Soundscape {
   }
 
   private thump(when: number, freq: number, level: number) {
-    if (!this.ctx || !this.ambient || !this.reverbSend) return
+    if (!this.ctx || !this.ambient || !this.reverbSend || this.muted) return
     const ctx = this.ctx
     const osc = ctx.createOscillator()
     osc.type = 'sine'

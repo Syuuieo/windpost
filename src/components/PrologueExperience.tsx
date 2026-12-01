@@ -786,9 +786,9 @@ export function PrologueExperience({
       setQuoteCollapsed(false)
       setQuote({ key, data: nextQuote })
       if (nextQuote.clue) {
-        const label = nextQuote.clue.label
-        if (!cluesRef.current.includes(label)) {
-          const nextClues = [...cluesRef.current, label]
+        const { id, label } = nextQuote.clue
+        if (!cluesRef.current.includes(id) && !cluesRef.current.includes(label)) {
+          const nextClues = [...cluesRef.current, id]
           cluesRef.current = nextClues
           setCluesFound(nextClues)
           onRelayUpdate?.({ cluesFound: nextClues })

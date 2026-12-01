@@ -466,7 +466,7 @@ export default function App() {
         data-flash-safe={settings.flashSafe || calmMotion ? 'on' : 'off'}
       >
         <Suspense fallback={<ChannelLoading />}>
-          <ErrorBoundary>
+          <ErrorBoundary key={signalCode ? `signal:${signalCode}` : `${module}:${pendingDiorama?.nonce ?? 'root'}`}>
             <AdminConsole onExit={exitAdmin} />
           </ErrorBoundary>
         </Suspense>
@@ -482,7 +482,7 @@ export default function App() {
       data-flash-safe={settings.flashSafe || calmMotion ? 'on' : 'off'}
     >
       <Suspense fallback={<ChannelLoading />}>
-        <ErrorBoundary>
+        <ErrorBoundary key={signalCode ? `signal:${signalCode}` : `${module}:${pendingDiorama?.nonce ?? 'root'}`}>
           {signalCode ? (
           <SignalReceiver
             key={signalCode}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deleteMyVision, fitLocalBudget } from './visionApi'
+import { deleteMyVision, fitLocalBudget, getRadioSignal, sendRadioHeartbeat } from './visionApi'
 import type { StoredVision, VisionPacket } from '../types/vision'
 
 function packetOf(code: string, imageSize: number): VisionPacket {
@@ -96,6 +96,14 @@ describe('deleteMyVision', () => {
     }
     localStorage.setItem('vision6371:packets:v1', JSON.stringify([entry]))
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => null,
+        toDataURL: () => 'data:image/png;base64,AA==',
+      }),
+    })
 
     await expect(deleteMyVision('ABC234')).resolves.toBe('cloud-failed')
 
@@ -103,5 +111,43 @@ describe('deleteMyVision', () => {
     expect(stored).toHaveLength(1)
     expect(stored[0].code).toBe('ABC234')
     expect(stored[0].ownerToken).toBe(ownerToken)
+  })
+
+  it('preserves base seed echoes and local boosts when heartbeating offline', async () => {
+    const localStorage = createMemoryStorage()
+    Object.defineProperty(globalThis, 'window', {
+      value: { localStorage },
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: localStorage,
+      configurable: true,
+    })
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => null,
+        toDataURL: () => 'data:image/png;base64,AA==',
+      }),
+    })
+
+    const initial = await getRadioSignal('VRAG06')
+    expect(initial).not.toBeNull()
+    const baseEchoCount = initial!.echoes.length
+    expect(baseEchoCount).toBeGreaterThan(0)
+
+    const beatOnly = await sendRadioHeartbeat('VRAG06', undefined, initial!.hearts)
+    expect(beatOnly.hearts).toBe(initial!.hearts + 1)
+    expect(beatOnly.echoes.length).toBeGreaterThanOrEqual(baseEchoCount)
+
+    const withMsg = await sendRadioHeartbeat('VRAG06', '离线测试回声', beatOnly.hearts)
+    expect(withMsg.echoes.some((e) => e.message === '离线测试回声')).toBe(true)
+    expect(withMsg.echoes.length).toBeGreaterThanOrEqual(baseEchoCount + 1)
+
+    const reloaded = await getRadioSignal('VRAG06')
+    expect(reloaded!.hearts).toBe(initial!.hearts + 2)
+    expect(reloaded!.echoes.some((e) => e.message === '离线测试回声')).toBe(true)
   })
 })

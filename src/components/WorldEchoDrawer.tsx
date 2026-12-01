@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getRadioSignal, sendRadioHeartbeat } from '../services/visionApi'
 import type { RadioSignal, VisionEcho } from '../types/vision'
 
@@ -29,6 +29,15 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   useEffect(() => {
     if (!code) return
     let alive = true
@@ -52,12 +61,15 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
   const loading = Boolean(code && !current)
 
   const applyHeartbeat = (nextHearts: number, nextEchoes: VisionEcho[]) => {
-    setData((previous) => ({
-      code: code ?? '',
-      signal: previous?.signal ?? null,
-      hearts: nextHearts,
-      echoes: [...nextEchoes].sort((a, b) => b.createdAt - a.createdAt).slice(0, 12),
-    }))
+    setData((previous) => {
+      const merged = nextEchoes.length > 0 ? nextEchoes : previous?.echoes ?? []
+      return {
+        code: code ?? '',
+        signal: previous?.signal ?? null,
+        hearts: nextHearts,
+        echoes: [...merged].sort((a, b) => b.createdAt - a.createdAt).slice(0, 12),
+      }
+    })
   }
 
   const sendHeartbeat = async (withMessage: boolean) => {
@@ -69,11 +81,17 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
     }
     setBusy(true)
     setNotice(null)
-    const result = await sendRadioHeartbeat(code, cleanMessage || undefined, hearts)
-    applyHeartbeat(result.hearts, result.echoes)
-    if (cleanMessage) setMessage('')
-    setNotice(cleanMessage ? '回声已沿中微子信道寄出' : '同频心跳已送达')
-    setBusy(false)
+    try {
+      const result = await sendRadioHeartbeat(code, cleanMessage || undefined, hearts)
+      if (!mountedRef.current) return
+      applyHeartbeat(result.hearts, result.echoes)
+      if (cleanMessage) setMessage('')
+      setNotice(cleanMessage ? '回声已沿中微子信道寄出' : '同频心跳已送达')
+    } catch {
+      if (mountedRef.current) setNotice('信号暂时微弱，请稍后再试')
+    } finally {
+      if (mountedRef.current) setBusy(false)
+    }
   }
 
   return (

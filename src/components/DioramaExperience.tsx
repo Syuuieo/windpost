@@ -191,6 +191,8 @@ export function DioramaExperience({
     [sceneId],
   )
   const activeMetaRef = useRef(activeMeta)
+  const activeRadioCode =
+    sceneId === (initialSceneId ?? 'agra') && radioCode ? radioCode : (activeMeta.radio?.code ?? null)
 
   useEffect(() => {
     soundOnRef.current = soundOn
@@ -505,7 +507,7 @@ export function DioramaExperience({
       if (alive) setEchoBubble(null)
     })
     const seedCode = sceneManifest(sceneId).radio?.code ?? null
-    const primaryCode = radioCode ?? seedCode
+    const primaryCode = activeRadioCode ?? seedCode
     if (!primaryCode) return
 
     const loadEchoes = async () => {
@@ -533,7 +535,7 @@ export function DioramaExperience({
     return () => {
       alive = false
     }
-  }, [radioCode, sceneId])
+  }, [activeRadioCode, sceneId])
 
   useEffect(() => {
     worldRef.current?.setEchoTokens(echoLayer.sceneId === sceneId ? echoLayer.tokens : [])
@@ -928,7 +930,7 @@ export function DioramaExperience({
         stamps={stamps}
         curatedScenes={CURATED_DIORAMA_SCENES}
         onSelectScene={switchScene}
-        radioCode={radioCode}
+        radioCode={activeRadioCode}
         worldTitle={worldTitle}
         muted={muted}
         harpOpen={harpOpen}

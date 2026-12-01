@@ -167,9 +167,17 @@ export function PostVisionStudio({
   const [soundOn, setSoundOn] = useState(false)
   const [mode, setMode] = useState<StudioMode>('edit')
   const [step, setStep] = useState<1 | 2 | 3>(() => (initialAlbumEntry ? 2 : 1))
+  const [previewCreatedAt, setPreviewCreatedAt] = useState(() => Date.now())
+  const consumedEntryRef = useRef<AlbumEntry | null>(initialAlbumEntry ?? null)
 
   useEffect(() => {
-    if (initialAlbumEntry) onConsumeInitialEntry?.()
+    if (!initialAlbumEntry) return
+    if (consumedEntryRef.current && consumedEntryRef.current !== initialAlbumEntry) {
+      applyAlbumCard(initialAlbumEntry)
+    }
+    consumedEntryRef.current = initialAlbumEntry
+    onConsumeInitialEntry?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialAlbumEntry, onConsumeInitialEntry])
 
   useEffect(() => {
@@ -271,7 +279,7 @@ export function PostVisionStudio({
   const activeStamp = LOCAL_STAMPS.find((s) => s.id === selectedStampId) ?? LOCAL_STAMPS[0]
   const activeFrame = CARD_FRAMES.find((f) => f.id === selectedFrameId) ?? CARD_FRAMES[0]
 
-  const buildPacket = (): VisionPacket => {
+  const buildPacket = (stampCreatedAt = Date.now()): VisionPacket => {
     const cleanLetter = letterBody.trim()
     const nextFocus =
       focus.length > 0
@@ -288,7 +296,7 @@ export function PostVisionStudio({
       sticker: selectedSticker,
       weather: letterWeather.trim(),
       letter: cleanLetter,
-      createdAt: Date.now(),
+      createdAt: stampCreatedAt,
     }
   }
 
@@ -544,6 +552,7 @@ export function PostVisionStudio({
   }
 
   const openPostcardModal = () => {
+    setPreviewCreatedAt(Date.now())
     setPostcardOpen(true)
   }
 
@@ -1592,7 +1601,7 @@ export function PostVisionStudio({
       {postcardOpen && (
         <PostcardPreviewModal
           open
-          packet={buildPacket()}
+          packet={buildPacket(previewCreatedAt)}
           shareCode={publishResult?.code}
           initialTheme={
             selectedFrameId === 'warm-paper'

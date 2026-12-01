@@ -4,6 +4,7 @@ import {
   FLIGHT_HEIGHT_MAX,
   computeWalkLook,
   resolveMoveInput,
+  smoothWalkView,
   stepFlight,
   stepWalk,
 } from './cameraRig'
@@ -44,5 +45,25 @@ describe('cameraRig', () => {
     expect(out.x).toBeCloseTo(1)
     expect(out.y).toBeCloseTo(2)
     expect(out.z).toBeCloseTo(7)
+  })
+
+  it('interpolates walkYaw, walkPitch, and walkFov toward targets', () => {
+    const state = {
+      walkPos: new THREE.Vector3(0, 1.8, 0),
+      walkTargetPos: new THREE.Vector3(2, 1.8, -4),
+      walkYaw: 0,
+      walkTargetYaw: 1.2,
+      walkPitch: 0,
+      walkTargetPitch: -0.3,
+      walkFov: 56,
+      walkTargetFov: 44,
+    }
+    smoothWalkView(state, 0.25)
+    expect(state.walkYaw).toBeGreaterThan(0.9)
+    expect(state.walkYaw).toBeLessThan(1.2)
+    expect(state.walkPitch).toBeLessThan(-0.2)
+    expect(state.walkPitch).toBeGreaterThan(-0.3)
+    expect(state.walkFov).toBeLessThan(47)
+    expect(state.walkFov).toBeGreaterThan(44)
   })
 })

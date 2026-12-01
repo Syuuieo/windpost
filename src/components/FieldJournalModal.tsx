@@ -32,14 +32,21 @@ const CLUE_ENTRIES = [
   {
     id: 'no-direction',
     actLabel: '第 III 幕 · 13:15',
-    label: QUOTES.dandelion.clue?.label ?? '线索 III · “船舱里没有上下”',
+    label: QUOTES.dandelion.clue?.label ?? '线索 III · “她分不清上和下”',
     excerpt: QUOTES.dandelion.lines[1],
     hint: '走上正午孤树山坡，吹散满坡蒲公英',
   },
   {
+    id: 'cabin-hum',
+    actLabel: '第 IV 幕 · 15:50',
+    label: QUOTES.ruin.clue?.label ?? '线索 IV · “四面舱壁不到一臂远，没有回声”',
+    excerpt: QUOTES.ruin.lines[1],
+    hint: '穿过午后远古石拱山谷，聆听回声里的舱壁喘息',
+  },
+  {
     id: 'neutrino-12',
     actLabel: '第 VI 幕 · 19:45',
-    label: QUOTES.fireflies.clue?.label ?? '线索 IV · “中微子信标余量 12%”',
+    label: QUOTES.fireflies.clue?.label ?? '线索 V · “中微子信标余量 12%”',
     excerpt: QUOTES.fireflies.lines[0],
     hint: '暮色降临时靠近渡口木舟，点亮草叶间的流萤',
   },
@@ -82,6 +89,10 @@ export function FieldJournalModal({
 
   if (!open) return null
 
+  const foundCount = CLUE_ENTRIES.filter(
+    (clue) => cluesFound.includes(clue.id) || cluesFound.includes(clue.label),
+  ).length
+
   return (
     <div
       className="fixed inset-0 z-[55] flex items-center justify-center bg-[#030712]/58 px-4 py-6 backdrop-blur-sm"
@@ -121,17 +132,17 @@ export function FieldJournalModal({
 
         <div className="cinema-rule my-4" />
 
-        {/* 4 枚地核异常叙事线索 */}
+        {/* 5 枚地核异常叙事线索 */}
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h3 className="font-serif text-[13px] tracking-[0.12em] text-signal/90">
-              异常通联伏笔 ({cluesFound.length}/4)
+              异常通联伏笔 ({foundCount}/{CLUE_ENTRIES.length})
             </h3>
             <span className="font-mono text-[10px] tracking-[0.16em] text-white/38">SUNSET-06 LOG</span>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {CLUE_ENTRIES.map((clue) => {
-              const found = cluesFound.includes(clue.id)
+              const found = cluesFound.includes(clue.id) || cluesFound.includes(clue.label)
               return (
                 <div
                   key={clue.id}

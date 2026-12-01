@@ -134,7 +134,7 @@ export function SensorHud({
               >
                 <span className="cinema-gem h-1.5 w-1.5 border border-signal bg-signal/40 transition group-hover:bg-signal" />
                 <span>
-                  线索 <span className="text-signal">{cluesFound.length}/4</span>
+                  线索 <span className="text-signal">{cluesFound.length}/5</span>
                 </span>
                 <span className="h-2.5 w-px bg-white/18" />
                 <span>
@@ -147,7 +147,7 @@ export function SensorHud({
             ) : (
               <div className="hud-ink-soft flex items-center gap-2 font-serif text-[11.5px] text-white/76">
                 <span>
-                  线索 <span className="text-signal">{cluesFound.length}/4</span>
+                  线索 <span className="text-signal">{cluesFound.length}/5</span>
                 </span>
                 <span className="h-2.5 w-px bg-white/20" />
                 <span>
@@ -186,11 +186,11 @@ export function SensorHud({
               aria-label="打开观测手账"
               className="shrink-0 font-serif text-[11px] text-signal underline decoration-signal/35 underline-offset-2"
             >
-              线索 {cluesFound.length}/4 · 彩蛋 {eggsFound.length}/3
+              线索 {cluesFound.length}/5 · 彩蛋 {eggsFound.length}/3
             </button>
           ) : (
             <span className="shrink-0 font-serif text-[11px] text-signal">
-              线索 {cluesFound.length}/4 · 彩蛋 {eggsFound.length}/3
+              线索 {cluesFound.length}/5 · 彩蛋 {eggsFound.length}/3
             </span>
           )}
         </div>

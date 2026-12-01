@@ -222,6 +222,7 @@ export class DioramaWorld {
     phase: number
   }[] = []
   private echoNearSeen = new Map<string, number>()
+  private readonly echoWorldPos = new THREE.Vector3()
   private inputPaused = false
   private flowPaused = false
   private timeOfDay = 18.1
@@ -1392,6 +1393,9 @@ export class DioramaWorld {
     this.worldGroup.remove(group)
     disposeSceneTree(group, { keepTextures: this.sharedTextures })
     this.interactives = this.interactives.filter((node) => node.mesh !== group && node.mesh.parent !== group)
+    this.interactives.forEach((node, idx) => {
+      node.mesh.userData.interactIdx = idx
+    })
     this.hitMeshes = this.hitMeshes.filter((mesh) => mesh !== group && mesh.parent !== group)
   }
 
@@ -1429,7 +1433,7 @@ export class DioramaWorld {
 
     this.keyLight.color.set(p.key)
     this.keyLight.intensity = p.keyInt
-    this.keyLight.position.set(p.sunDir[0] * 14, Math.max(6, p.sunDir[1] * 24), p.sunDir[2] * -12)
+    this.keyLight.position.set(p.sunDir[0] * 14, Math.max(6, p.sunDir[1] * 24), p.sunDir[2] * 12)
     this.fillLight.color.set(p.fill)
     this.fillLight.intensity = this.mood === 'night' ? 0.62 : 0.85
     this.hemiLight.color.set(p.hemiTop)
@@ -1455,7 +1459,7 @@ export class DioramaWorld {
 
     this.keyLight.color.set(sp.key)
     this.keyLight.intensity = sp.keyInt
-    this.keyLight.position.set(sp.sunDir[0] * 18, Math.max(6, sp.sunDir[1] * 28), sp.sunDir[2] * -16)
+    this.keyLight.position.set(sp.sunDir[0] * 18, Math.max(6, sp.sunDir[1] * 28), sp.sunDir[2] * 16)
     this.fillLight.color.set(sp.fill)
     this.fillLight.intensity = 0.58 + (1 - sp.nightFactor) * 0.28
     this.hemiLight.color.set(sp.hemiTop)
@@ -1947,19 +1951,20 @@ export class DioramaWorld {
       } else {
         stepWalk(this.walkTargetPos, this.walkYaw, input, dt, this.walkHeightSampler, this.isNativeScene)
       }
-      smoothWalkView(
-        {
-          walkPos: this.walkPos,
-          walkTargetPos: this.walkTargetPos,
-          walkYaw: this.walkYaw,
-          walkTargetYaw: this.walkTargetYaw,
-          walkPitch: this.walkPitch,
-          walkTargetPitch: this.walkTargetPitch,
-          walkFov: this.walkFov,
-          walkTargetFov: this.walkTargetFov,
-        },
-        dt,
-      )
+      const walkState = {
+        walkPos: this.walkPos,
+        walkTargetPos: this.walkTargetPos,
+        walkYaw: this.walkYaw,
+        walkTargetYaw: this.walkTargetYaw,
+        walkPitch: this.walkPitch,
+        walkTargetPitch: this.walkTargetPitch,
+        walkFov: this.walkFov,
+        walkTargetFov: this.walkTargetFov,
+      }
+      smoothWalkView(walkState, dt)
+      this.walkYaw = walkState.walkYaw
+      this.walkPitch = walkState.walkPitch
+      this.walkFov = walkState.walkFov
     }
 
     this.onPlayerPose?.(this.walkPos.x, this.walkPos.z, this.walkYaw)
@@ -1971,9 +1976,10 @@ export class DioramaWorld {
         token.group.rotation.y += dt * 0.32
         token.glow.material.opacity = 0.26 + (Math.sin(elapsed * 2.1 + token.phase) + 1) * 0.06
         if (!this.walkMode) continue
+        token.group.getWorldPosition(this.echoWorldPos)
         const distance = Math.hypot(
-          this.walkPos.x - token.group.position.x,
-          this.walkPos.z - token.group.position.z,
+          this.walkPos.x - this.echoWorldPos.x,
+          this.walkPos.z - this.echoWorldPos.z,
         )
         if (distance > 2.8) continue
         const last = this.echoNearSeen.get(token.payload.id) ?? 0

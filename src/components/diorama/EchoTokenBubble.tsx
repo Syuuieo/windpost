@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { formatEchoTokenTime, type EchoTokenPayload } from '../../scenes/diorama/echoTokens'
 
 interface EchoTokenBubbleProps {
@@ -7,10 +7,16 @@ interface EchoTokenBubbleProps {
 }
 
 export function EchoTokenBubble({ token, onClose }: EchoTokenBubbleProps) {
+  const onCloseRef = useRef(onClose)
+
   useEffect(() => {
-    const timer = window.setTimeout(onClose, 8000)
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => onCloseRef.current(), 8000)
     return () => window.clearTimeout(timer)
-  }, [onClose, token.id])
+  }, [token.id])
 
   return (
     <div className="pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8.5rem)] z-[45] flex justify-center">
