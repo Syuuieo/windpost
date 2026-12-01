@@ -155,6 +155,10 @@ export const DRIFT_INBOX_LETTERS: readonly DriftLetterMeta[] = [
 
 export function findStampForCity(city: string): string {
   const c = city.trim()
+  if (!c) return 'sunset-core'
+  const exact = LOCAL_STAMPS.find((s) => s.city === c)
+  if (exact) return exact.id
+  if (c.length < 2) return 'sunset-core'
   const match = LOCAL_STAMPS.find((s) => c.includes(s.city) || s.city.includes(c))
   return match?.id ?? 'sunset-core'
 }

@@ -18,6 +18,8 @@ describe('cityProfileFor', () => {
 
   it('returns null for unknown cities', () => {
     expect(cityProfileFor('不存在的城市')).toBeNull()
+    expect(cityProfileFor('')).toBeNull()
+    expect(cityProfileFor('巴')).toBeNull()
   })
 })
 

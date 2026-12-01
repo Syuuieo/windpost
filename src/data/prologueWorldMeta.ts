@@ -71,7 +71,8 @@ export const WORLD_DISCOVERIES: readonly WorldDiscoveryMeta[] = [
 
 /** 太阳沿真实弧线运行（纯数学计算，供零 Three.js UI 与 3D 引擎共享）。 */
 export function sunDirectionCoords(hour: number): { x: number; y: number; z: number } {
-  const day = (hour - 6) / 12.5
+  const h = ((hour % 24) + 24) % 24
+  const day = (h - 6) / 12.5
   let x: number
   let y: number
   let z: number
@@ -81,7 +82,7 @@ export function sunDirectionCoords(hour: number): { x: number; y: number; z: num
     y = Math.sin(angle) * 0.98 + 0.02
     z = -0.5
   } else {
-    const night = ((hour - 18.5 + 24) % 24) / 11.5
+    const night = ((h - 18.5 + 24) % 24) / 11.5
     const angle = night * Math.PI
     x = -Math.cos(angle) * 0.7
     y = Math.sin(angle) * 0.62 + 0.03
@@ -92,11 +93,12 @@ export function sunDirectionCoords(hour: number): { x: number; y: number; z: num
 }
 
 export function sunArc(hour: number) {
-  const dir = sunDirectionCoords(((hour % 24) + 24) % 24)
+  const h = ((hour % 24) + 24) % 24
+  const dir = sunDirectionCoords(h)
   const yClamped = Math.max(-1, Math.min(1, dir.y))
   return {
     altitude: Math.asin(yClamped),
     azimuth: Math.atan2(dir.x, -dir.z),
-    daylight: hour >= 6 && hour <= 18.5,
+    daylight: h >= 6 && h <= 18.5,
   }
 }

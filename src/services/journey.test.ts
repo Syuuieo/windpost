@@ -162,6 +162,8 @@ describe('prologueWorldMeta', () => {
     expect(sunArc(12.25).daylight).toBe(true)
     expect(sunArc(12.25).altitude).toBeGreaterThan(0.9)
     expect(sunArc(23).daylight).toBe(false)
+    expect(sunArc(36).daylight).toBe(true)
+    expect(sunArc(-12).daylight).toBe(true)
   })
 })
 

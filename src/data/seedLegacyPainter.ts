@@ -200,21 +200,6 @@ function treeBranch(ctx: CanvasRenderingContext2D, rand: Rand, x: number, y: num
   }
 }
 
-function leafCanopy(ctx: CanvasRenderingContext2D, rand: Rand, color: string, alpha: number) {
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.fillStyle = color
-  for (let i = 0; i < 140; i += 1) {
-    const x = rand() * W
-    const y = rand() * H * 0.42
-    const r = 8 + rand() * 42
-    ctx.beginPath()
-    ctx.ellipse(x, y, r, r * (0.35 + rand() * 0.4), rand() * TAU, 0, TAU)
-    ctx.fill()
-  }
-  ctx.restore()
-}
-
 function reflection(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, color: string, rand: Rand) {
   ctx.save()
   ctx.globalCompositeOperation = 'screen'
@@ -799,182 +784,6 @@ function renderLake(ctx: CanvasRenderingContext2D, rand: Rand, palette: Palette)
   ctx.fill()
 }
 
-function renderMetro(ctx: CanvasRenderingContext2D, rand: Rand) {
-  ctx.fillStyle = '#03080a'
-  ctx.fillRect(0, 0, W, H)
-  const wx = 118
-  const wy = 84
-  const ww = W - 236
-  const wh = 690
-  ctx.save()
-  ctx.beginPath()
-  ctx.roundRect(wx, wy, ww, wh, 88)
-  ctx.clip()
-  ctx.fillStyle = fillLinear(ctx, 0, 0, 0, wy + wh, [
-    [0, '#0a1822'],
-    [0.52, '#183b44'],
-    [1, '#0e1e23'],
-  ])
-  ctx.fillRect(wx, wy, ww, wh)
-  glow(ctx, wx + ww * 0.74, wy + wh * 0.6, 500, '#ffbd7d', 0.24)
-  skyline(ctx, rand, wy + wh * 0.76, 150, 400, 'rgba(4,11,15,0.94)', 26)
-  ctx.fillStyle = 'rgba(6,14,18,0.6)'
-  ctx.fillRect(wx, wy + wh * 0.76, ww, wh * 0.24)
-
-  ctx.save()
-  ctx.globalCompositeOperation = 'screen'
-  for (let i = 0; i < 20; i += 1) {
-    const y = wy + 180 + rand() * (wh * 0.52)
-    const x = wx + rand() * ww
-    const len = 80 + rand() * 320
-    const color = rand() > 0.5 ? 'rgba(255,191,113,0.42)' : 'rgba(114,224,220,0.32)'
-    const gradient = ctx.createLinearGradient(x, y, x + len, y)
-    gradient.addColorStop(0, 'rgba(0,0,0,0)')
-    gradient.addColorStop(0.65, color)
-    gradient.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.fillStyle = gradient
-    ctx.fillRect(x, y, len, 2 + rand() * 4)
-  }
-  ctx.restore()
-
-  ctx.fillStyle = 'rgba(252,222,180,0.12)'
-  ctx.fillRect(wx, wy + wh * 0.55, ww, 2)
-  ctx.strokeStyle = 'rgba(206,247,239,0.16)'
-  ctx.lineWidth = 6
-  ctx.beginPath()
-  ctx.moveTo(wx + ww * 0.15, wy - 30)
-  ctx.lineTo(wx + ww * 0.15, wy + wh + 20)
-  ctx.stroke()
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.moveTo(wx + ww * 0.78, wy - 20)
-  ctx.lineTo(wx + ww * 0.78, wy + wh + 20)
-  ctx.stroke()
-
-  ctx.fillStyle = 'rgba(2,7,8,0.42)'
-  for (let i = 0; i < 5; i += 1) {
-    ctx.beginPath()
-    ctx.ellipse(wx + ww * (0.24 + i * 0.16), wy + wh * 0.84, 58, 16, 0, 0, TAU)
-    ctx.fill()
-  }
-  ctx.restore()
-
-  ctx.strokeStyle = 'rgba(7,17,18,0.98)'
-  ctx.lineWidth = 46
-  ctx.beginPath()
-  ctx.roundRect(wx - 23, wy - 23, ww + 46, wh + 46, 108)
-  ctx.stroke()
-  ctx.fillStyle = '#060f11'
-  ctx.fillRect(0, 0, W, wy - 22)
-  ctx.fillRect(0, wy + wh + 22, W, H - wy - wh - 22)
-  ctx.fillRect(0, 0, wx - 22, H)
-  ctx.fillRect(wx + ww + 22, 0, W - wx - ww - 22, H)
-  ctx.fillStyle = 'rgba(10,24,25,0.9)'
-  ctx.fillRect(wx + ww * 0.5 - 9, wy, 18, wh)
-
-  ctx.fillStyle = 'rgba(2,7,8,0.94)'
-  ctx.beginPath()
-  ctx.moveTo(0, H)
-  ctx.lineTo(0, H - 116)
-  ctx.quadraticCurveTo(W * 0.26, H - 182, W * 0.55, H - 146)
-  ctx.lineTo(W, H - 164)
-  ctx.lineTo(W, H)
-  ctx.closePath()
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(185,235,222,0.14)'
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(W * 0.18, H - 128)
-  ctx.quadraticCurveTo(W * 0.32, H - 130, W * 0.45, H - 104)
-  ctx.stroke()
-
-  glow(ctx, W * 0.13, H * 0.23, 260, '#8fe8df', 0.12)
-  ctx.fillStyle = 'rgba(186,238,225,0.24)'
-  ctx.fillRect(W * 0.1, H * 0.2, 155, 4)
-  ctx.fillRect(W * 0.1, H * 0.2, 4, 46)
-  ctx.fillRect(W * 0.1, H * 0.2 + 65, 4, 26)
-}
-
-function renderRainStreet(ctx: CanvasRenderingContext2D, rand: Rand, palette: Palette) {
-  ctx.fillStyle = fillLinear(ctx, 0, 0, 0, H, [
-    [0, palette.top],
-    [0.45, palette.mid],
-    [1, '#070b10'],
-  ])
-  ctx.fillRect(0, 0, W, H)
-  glow(ctx, W * 0.18, H * 0.36, 440, '#ffb86f', 0.24)
-  glow(ctx, W * 0.82, H * 0.46, 520, '#70cfc5', 0.18)
-  leafCanopy(ctx, rand, 'rgba(10,26,21,0.94)', 0.86)
-  leafCanopy(ctx, rand, 'rgba(32,68,45,0.55)', 0.34)
-
-  const vanishX = W * 0.52
-  const horizon = H * 0.55
-  ctx.fillStyle = 'rgba(5,10,12,0.88)'
-  skyline(ctx, rand, horizon, 40, 160, 'rgba(5,12,15,0.84)', 8)
-
-  ctx.fillStyle = fillLinear(ctx, 0, horizon, 0, H, [
-    [0, '#11181b'],
-    [0.42, '#091014'],
-    [1, '#030607'],
-  ])
-  ctx.fillRect(0, horizon, W, H - horizon)
-  ctx.strokeStyle = 'rgba(4,8,10,0.9)'
-  ctx.lineWidth = 13
-  for (const side of [-1, 1]) {
-    ctx.beginPath()
-    ctx.moveTo(W * 0.5 + side * W * 0.16, H)
-    ctx.lineTo(vanishX + side * 46, horizon)
-    ctx.stroke()
-  }
-  for (let i = 0; i < 5; i += 1) {
-    const t = i / 5
-    const y = horizon + Math.pow(t, 1.5) * (H - horizon)
-    const spread = 80 + t * 700
-    ctx.fillStyle = 'rgba(221,238,229,0.08)'
-    ctx.fillRect(vanishX - spread / 2, y, spread, 2 + t * 4)
-  }
-
-  for (let i = 0; i < 7; i += 1) {
-    const side = i % 2 === 0 ? -1 : 1
-    const t = Math.floor(i / 2) / 3
-    const x = W * 0.5 + side * (W * 0.18 + t * W * 0.28)
-    const y = horizon - 50 + t * 220
-    glow(ctx, x, y - 40, 200 - t * 50, '#ffc07a', 0.32)
-    ctx.strokeStyle = 'rgba(7,12,12,0.96)'
-    ctx.lineWidth = 5
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x, y + 160 + t * 200)
-    ctx.stroke()
-    ctx.fillStyle = 'rgba(255,211,151,0.8)'
-    ctx.beginPath()
-    ctx.arc(x, y - 44, 6 + t * 3, 0, TAU)
-    ctx.fill()
-    reflection(ctx, x, H - 260 - t * 40, 170 + t * 80, 230, '#ffc37d', rand)
-  }
-
-  ctx.strokeStyle = 'rgba(10,15,16,0.94)'
-  ctx.lineWidth = 7
-  ctx.fillStyle = 'rgba(10,15,16,0.94)'
-  ctx.beginPath()
-  ctx.arc(W * 0.23, H * 0.86, 44, 0, TAU)
-  ctx.arc(W * 0.31, H * 0.86, 44, 0, TAU)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.moveTo(W * 0.23, H * 0.86)
-  ctx.lineTo(W * 0.27, H * 0.74)
-  ctx.lineTo(W * 0.32, H * 0.86)
-  ctx.moveTo(W * 0.31, H * 0.86)
-  ctx.lineTo(W * 0.29, H * 0.74)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(W * 0.29, H * 0.74)
-  ctx.lineTo(W * 0.35, H * 0.7)
-  ctx.stroke()
-
-  rain(ctx, rand, 850, 'rgba(199,232,244,0.28)', 1.15)
-}
-
 function renderFogBridge(ctx: CanvasRenderingContext2D, rand: Rand, palette: Palette) {
   ctx.fillStyle = fillLinear(ctx, 0, 0, 0, H, [
     [0, palette.top],
@@ -1549,6 +1358,44 @@ function renderCityLandmark(ctx: CanvasRenderingContext2D, city: string, palette
     ctx.fill()
     ctx.fillStyle = 'rgba(184,171,152,0.92)'
     ctx.fillRect(cx + 35, baseY - 48, 42, 48)
+  } else if (city === '吉萨') {
+    const horizon = H * 0.68
+    glow(ctx, W * 0.56, horizon - 140, 320, '#ffcf88', 0.42)
+    ctx.fillStyle = 'rgba(176,128,74,0.94)'
+    ctx.beginPath()
+    ctx.moveTo(W * 0.22, horizon)
+    ctx.lineTo(W * 0.39, horizon - 210)
+    ctx.lineTo(W * 0.56, horizon)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = 'rgba(218,168,104,0.9)'
+    ctx.beginPath()
+    ctx.moveTo(W * 0.46, horizon)
+    ctx.lineTo(W * 0.62, horizon - 165)
+    ctx.lineTo(W * 0.78, horizon)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = 'rgba(94,64,34,0.42)'
+    ctx.beginPath()
+    ctx.moveTo(W * 0.39, horizon - 210)
+    ctx.lineTo(W * 0.56, horizon)
+    ctx.lineTo(W * 0.43, horizon)
+    ctx.closePath()
+    ctx.fill()
+  } else if (city === '洛杉矶') {
+    const baseY = H * 0.68
+    glow(ctx, W * 0.5, baseY - 120, 340, '#c084fc', 0.34)
+    ctx.fillStyle = 'rgba(24,22,48,0.94)'
+    ctx.fillRect(W * 0.34, baseY - 56, W * 0.32, 56)
+    ctx.beginPath()
+    ctx.arc(W * 0.5, baseY - 56, 68, Math.PI, 0)
+    ctx.arc(W * 0.38, baseY - 56, 34, Math.PI, 0)
+    ctx.arc(W * 0.62, baseY - 56, 34, Math.PI, 0)
+    ctx.fill()
+    for (let i = 0; i < 18; i += 1) {
+      ctx.fillStyle = 'rgba(255,214,146,0.5)'
+      ctx.fillRect(W * 0.22 + i * 52, baseY + 34 + (i % 3) * 14, 14, 3)
+    }
   } else {
     void palette
   }
@@ -1578,12 +1425,6 @@ function renderScene(ctx: CanvasRenderingContext2D, meta: SeedMeta, w: number, h
     case 'lake':
       renderLake(ctx, rand, meta.palette)
       break
-    case 'metro':
-      renderMetro(ctx, rand)
-      break
-    case 'rain-street':
-      renderRainStreet(ctx, rand, meta.palette)
-      break
     case 'fog-bridge':
       renderFogBridge(ctx, rand, meta.palette)
       break
@@ -1598,9 +1439,6 @@ function renderScene(ctx: CanvasRenderingContext2D, meta: SeedMeta, w: number, h
       break
     case 'plateau':
       renderPlateau(ctx, rand, meta.palette)
-      break
-    case 'sydney-harbor':
-      renderSydneyHarbor(ctx, rand, meta.palette)
       break
     case 'hawaii-sunset':
       renderHawaiiSunset(ctx, rand, meta.palette)
@@ -1629,64 +1467,8 @@ function dataUrl(canvas: HTMLCanvasElement) {
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.86)
 }
 
+const MAX_IMAGE_CACHE = 24
 const imageCache = new Map<string, string>()
-
-function renderSydneyHarbor(ctx: CanvasRenderingContext2D, rand: Rand, p: Palette) {
-  ctx.fillStyle = fillLinear(ctx, 0, 0, 0, H * 0.68, [[0, p.top], [0.46, p.mid], [1, p.bottom]])
-  ctx.fillRect(0, 0, W, H)
-  glow(ctx, W * 0.76, H * 0.34, 420, p.glow, 0.52)
-  ctx.save()
-  for (let i = 0; i < 8; i += 1) {
-    ctx.fillStyle = 'rgba(255, 224, 186, 0.18)'
-    ctx.beginPath()
-    ctx.ellipse(180 + i * 210, 210 + (i % 3) * 44, 170 + rand() * 80, 18 + rand() * 14, -0.06, 0, TAU)
-    ctx.fill()
-  }
-  ctx.restore()
-  ctx.save()
-  ctx.strokeStyle = 'rgba(28, 42, 68, 0.78)'
-  ctx.lineWidth = 10
-  ctx.beginPath()
-  ctx.arc(W * 0.28, H * 0.78, 300, Math.PI * 1.12, Math.PI * 1.88)
-  ctx.stroke()
-  ctx.lineWidth = 3
-  for (let i = 0; i < 12; i += 1) {
-    const x = W * 0.11 + i * 44
-    ctx.beginPath()
-    ctx.moveTo(x, H * 0.62)
-    ctx.lineTo(x, H * 0.51)
-    ctx.stroke()
-  }
-  ctx.restore()
-  ctx.save()
-  const shells: [number, number, number, number][] = [
-    [820, 628, 175, 190],
-    [945, 628, 155, 162],
-    [1055, 628, 128, 125],
-    [1175, 628, 145, 148],
-    [1280, 628, 112, 106],
-  ]
-  shells.forEach(([sx, sy, sw, sh], idx) => {
-    ctx.fillStyle = idx % 2 === 0 ? '#fff2df' : '#f2d9be'
-    ctx.beginPath()
-    ctx.moveTo(sx - sw * 0.45, sy)
-    ctx.quadraticCurveTo(sx - sw * 0.1, sy - sh * 0.92, sx + sw * 0.52, sy - sh)
-    ctx.quadraticCurveTo(sx + sw * 0.42, sy - sh * 0.32, sx + sw * 0.36, sy)
-    ctx.closePath()
-    ctx.fill()
-  })
-  ctx.fillStyle = '#1b2b44'
-  ctx.fillRect(740, 626, 660, 26)
-  ctx.restore()
-  ctx.fillStyle = fillLinear(ctx, 0, H * 0.64, 0, H, [[0, '#1e5b7a'], [0.45, '#133e5c'], [1, '#081d33']])
-  ctx.fillRect(0, H * 0.64, W, H * 0.36)
-  for (let i = 0; i < 65; i += 1) {
-    const y = H * 0.66 + rand() * (H * 0.32)
-    const x = W * 0.42 + (rand() - 0.35) * 900
-    ctx.fillStyle = rand() > 0.4 ? 'rgba(255, 224, 168, 0.35)' : 'rgba(130, 224, 240, 0.25)'
-    ctx.fillRect(x, y, 24 + rand() * 88, 2.2)
-  }
-}
 
 function renderHawaiiSunset(ctx: CanvasRenderingContext2D, rand: Rand, p: Palette) {
   ctx.fillStyle = fillLinear(ctx, 0, 0, 0, H * 0.65, [[0, p.top], [0.48, p.mid], [1, p.bottom]])
@@ -1846,13 +1628,21 @@ function renderParisSeine(ctx: CanvasRenderingContext2D, rand: Rand, p: Palette)
 function imageFor(meta: SeedMeta, width: number, height: number) {
   const key = `${meta.code}:${width}x${height}`
   const cached = imageCache.get(key)
-  if (cached) return cached
+  if (cached) {
+    imageCache.delete(key)
+    imageCache.set(key, cached)
+    return cached
+  }
   const canvas = makeCanvas(width, height)
   const ctx = canvas.getContext('2d')
   if (!ctx) return ''
   renderScene(ctx, meta, width, height)
   const url = dataUrl(canvas)
   imageCache.set(key, url)
+  if (imageCache.size > MAX_IMAGE_CACHE) {
+    const oldest = imageCache.keys().next().value
+    if (oldest) imageCache.delete(oldest)
+  }
   return url
 }
 

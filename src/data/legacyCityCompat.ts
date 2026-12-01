@@ -63,11 +63,10 @@ const LEGACY_CITY_ALIASES: Record<string, string> = {
 function findManifest(city: string): WorldSceneManifest | null {
   const c = city.trim()
   if (!c) return null
-  return (
-    WORLD_SCENES.find((scene) => scene.city === c) ??
-    WORLD_SCENES.find((scene) => c.includes(scene.city) || scene.city.includes(c)) ??
-    null
-  )
+  const exact = WORLD_SCENES.find((scene) => scene.city === c)
+  if (exact) return exact
+  if (c.length < 2) return null
+  return WORLD_SCENES.find((scene) => c.includes(scene.city) || scene.city.includes(c)) ?? null
 }
 
 function parseTempC(tempDusk: string): number | null {
@@ -81,6 +80,7 @@ export function legacyCityProfile(city: string): LegacyCityProfile | null {
   const directKey = LEGACY_CITY_ALIASES[c]
   if (directKey && LEGACY_CITY_COMPAT[directKey]) return LEGACY_CITY_COMPAT[directKey]
   if (LEGACY_CITY_COMPAT[c]) return LEGACY_CITY_COMPAT[c]
+  if (c.length < 2) return null
   for (const [alias, key] of Object.entries(LEGACY_CITY_ALIASES)) {
     if (c.includes(alias)) return LEGACY_CITY_COMPAT[key] ?? null
   }

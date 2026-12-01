@@ -772,7 +772,7 @@ const ALL_SEEDS: SeedMeta[] = [
     city: '吉萨',
     title: '吉萨 · 金字塔与狮身人面像',
     sender: '尼罗河行者',
-    scene: 'hawaii-sunset',
+    scene: 'plateau',
     lat: 29.9792,
     lon: 31.1342,
     particles: 'dust',

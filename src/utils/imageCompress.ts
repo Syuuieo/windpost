@@ -88,7 +88,9 @@ export function dataUrlBytes(dataUrl: string) {
   const comma = dataUrl.indexOf(',')
   if (comma < 0) return 0
   const base64 = dataUrl.slice(comma + 1)
-  return Math.max(0, Math.round((base64.length * 3) / 4) - 2)
+  if (!base64.length) return 0
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
+  return Math.max(0, Math.floor((base64.length * 3) / 4) - padding)
 }
 
 export function formatBytes(bytes: number) {

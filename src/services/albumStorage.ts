@@ -79,6 +79,7 @@ export function subscribeAlbum(listener: () => void): () => void {
 
 export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId {
   const text = `${city} ${presetId ?? ''}`.trim().toLowerCase()
+  if (!text) return 'postcard'
   if (
     text.includes('阿格拉') ||
     text.includes('泰姬陵') ||

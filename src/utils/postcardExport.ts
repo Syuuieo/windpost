@@ -1,5 +1,7 @@
 import { LOCAL_STAMPS, type LocalStampMeta } from '../data/mailboxData'
+import { cityCoords } from '../data/seedRadioVisions'
 import type { VisionPacket } from '../types/vision'
+import { loadExportImage, truncateCanvasText, wrapCanvasLines } from './canvasExport'
 
 const W = 1800
 const H = 2300
@@ -109,16 +111,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image()
-    image.decoding = 'async'
-    if (!src.startsWith('data:') && !src.startsWith('blob:')) {
-      image.crossOrigin = 'anonymous'
-    }
-    image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('明信片图片加载失败'))
-    image.src = src
-  })
+  return loadExportImage(src, '明信片图片加载失败')
 }
 
 function roundedPath(
@@ -187,35 +180,11 @@ function fitFont(
 }
 
 function truncate(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
-  if (ctx.measureText(text).width <= maxWidth) return text
-  let out = ''
-  for (const char of text) {
-    if (ctx.measureText(`${out}${char}…`).width > maxWidth) break
-    out += char
-  }
-  return `${out}…`
+  return truncateCanvasText(ctx, text, maxWidth)
 }
 
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {
-  const clean = text.trim()
-  if (!clean) return []
-  const lines: string[] = []
-  let line = ''
-  for (const char of clean) {
-    if (ctx.measureText(line + char).width > maxWidth) {
-      lines.push(line)
-      line = char
-      if (lines.length >= maxLines) {
-        const last = lines[maxLines - 1]
-        lines[maxLines - 1] = truncate(ctx, last, maxWidth - 18)
-        return lines
-      }
-    } else {
-      line += char
-    }
-  }
-  if (line && lines.length < maxLines) lines.push(line)
-  return lines
+  return wrapCanvasLines(ctx, text, maxWidth, maxLines)
 }
 
 function applyPhotoTone(
@@ -305,6 +274,7 @@ function drawGazePins(
   pillBg = 'rgba(11,22,48,0.82)',
 ) {
   packet.focus.slice(0, 3).forEach((point, index) => {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return
     const fx = px + clamp(point.x, 0.04, 0.96) * pw
     const fy = py + clamp(point.y, 0.06, 0.94) * ph
     ctx.save()
@@ -529,11 +499,15 @@ export function visionCode(id: string) {
   return `VE-${hash.slice(-4).padStart(4, '0')}`
 }
 
+export function formatGeoCoords(lat: number, lon: number): string {
+  const latHem = lat >= 0 ? 'N' : 'S'
+  const lonHem = lon >= 0 ? 'E' : 'W'
+  return `${Math.abs(lat).toFixed(1)}°${latHem} / ${Math.abs(lon).toFixed(1)}°${lonHem}`
+}
+
 export function visionCoordinates(city: string) {
-  const hash = hashOf(city || 'earth')
-  const lat = 20 + (hash % 2500) / 100
-  const lon = 74 + ((hash >>> 8) % 5100) / 100
-  return `${lat.toFixed(1)}°N / ${lon.toFixed(1)}°E`
+  const { lat, lon } = cityCoords(city)
+  return formatGeoCoords(lat, lon)
 }
 
 function drawTwilightPostcard(
@@ -1070,6 +1044,7 @@ function drawFilmPostcard(
   ctx.fillStyle = vignette
   ctx.fillRect(px, py, pw, ph)
   drawGazePins(ctx, packet, px, py, pw, ph)
+  drawStickerBadge(ctx, packet.sticker, px + 30, py + 30)
   ctx.restore()
 
   ctx.strokeStyle = 'rgba(242, 194, 139, 0.28)'

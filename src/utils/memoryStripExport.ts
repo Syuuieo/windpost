@@ -1,16 +1,9 @@
+import { downloadCanvasPng, loadExportImage } from './canvasExport'
+
 export interface MemoryFrame {
   act: string
   title: string
   dataUrl: string
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'))
-    img.src = src
-  })
 }
 
 export async function exportMemoryFilmstrip(frames: MemoryFrame[]): Promise<void> {
@@ -87,7 +80,7 @@ export async function exportMemoryFilmstrip(frames: MemoryFrame[]): Promise<void
   for (let i = 0; i < frames.length; i += 1) {
     const item = frames[i]
     try {
-      const img = await loadImage(item.dataUrl)
+      const img = await loadExportImage(item.dataUrl)
       ctx.save()
       ctx.beginPath()
       ctx.roundRect(padX, cursorY, frameW, frameH, 10)
@@ -118,7 +111,7 @@ export async function exportMemoryFilmstrip(frames: MemoryFrame[]): Promise<void
     ctx.textAlign = 'left'
     ctx.fillStyle = 'rgba(242, 194, 139, 0.82)'
     ctx.font = '500 12px "SFMono-Regular", Consolas, monospace'
-    ctx.fillText(`FRAME 0${i + 1} · ${item.act}`, padX + 4, cursorY + frameH + 24)
+    ctx.fillText(`FRAME ${String(i + 1).padStart(2, '0')} · ${item.act}`, padX + 4, cursorY + frameH + 24)
 
     ctx.textAlign = 'right'
     ctx.fillStyle = 'rgba(255, 248, 238, 0.88)'
@@ -144,14 +137,5 @@ export async function exportMemoryFilmstrip(frames: MemoryFrame[]): Promise<void
   ctx.font = '400 15px "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif'
   ctx.fillText('风信 · WINDPOST', width / 2, height - 42)
 
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-  if (!blob) return
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'windpost-memory-roll.png'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  await downloadCanvasPng(canvas, 'windpost-memory-roll.png')
 }

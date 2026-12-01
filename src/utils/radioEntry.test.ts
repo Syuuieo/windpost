@@ -55,4 +55,12 @@ describe('resolveRadioEntry', () => {
   it('lets shared echo links force the real photo viewer', () => {
     expect(resolveRadioEntry(preview('阿格拉', 'seed'), true)).toEqual({ kind: 'signal' })
   })
+
+  it('resolves by seed radio code before city name', () => {
+    const byCodeOnly: RadioSignalPreview = {
+      ...preview('未知别名', 'seed'),
+      code: 'vrgz14',
+    }
+    expect(resolveRadioEntry(byCodeOnly)).toEqual({ kind: 'world', sceneId: 'giza' })
+  })
 })

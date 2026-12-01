@@ -1,37 +1,5 @@
 import type { AlbumEntry } from '../services/albumStorage'
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('ALBUM_IMAGE_LOAD_FAILED'))
-    img.src = src
-  })
-}
-
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
-  const chars = Array.from(text.trim())
-  const lines: string[] = []
-  let line = ''
-  for (const ch of chars) {
-    if (ch === '\n') {
-      lines.push(line)
-      line = ''
-      if (lines.length >= maxLines) break
-      continue
-    }
-    const test = line + ch
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line)
-      line = ch
-      if (lines.length >= maxLines) break
-    } else {
-      line = test
-    }
-  }
-  if (line && lines.length < maxLines) lines.push(line)
-  return lines
-}
+import { downloadCanvasPng, loadExportImage, wrapCanvasLines } from './canvasExport'
 
 function formatDate(ts: number) {
   const d = new Date(ts)
@@ -71,7 +39,7 @@ export async function exportAlbumCardPng(entry: AlbumEntry): Promise<void> {
   const pw = width - 172
   const ph = 690
   try {
-    const img = await loadImage(entry.image)
+    const img = await loadExportImage(entry.image, 'ALBUM_IMAGE_LOAD_FAILED')
     const scale = Math.max(pw / img.width, ph / img.height)
     const sw = pw / scale
     const sh = ph / scale
@@ -131,7 +99,7 @@ export async function exportAlbumCardPng(entry: AlbumEntry): Promise<void> {
   const noteText = entry.note.trim() || '替不能再来地面的人，把这一刻的晴朗与灯火收进纪念册。'
   ctx.fillStyle = '#fff6ea'
   ctx.font = '400 28px "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif'
-  const lines = wrapLines(ctx, noteText, pw, 3)
+  const lines = wrapCanvasLines(ctx, noteText, pw, 3)
   lines.forEach((line, idx) => {
     ctx.fillText(line, px, py + ph + 142 + idx * 44)
   })
@@ -150,10 +118,5 @@ export async function exportAlbumCardPng(entry: AlbumEntry): Promise<void> {
   const frW = ctx.measureText(footerRight).width
   ctx.fillText(footerRight, px + pw - frW, height - 72)
 
-  const link = document.createElement('a')
-  link.href = canvas.toDataURL('image/png')
-  link.download = `windpost-album-${entry.sceneId}-${entry.createdAt}.png`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  await downloadCanvasPng(canvas, `windpost-album-${entry.sceneId}-${entry.createdAt}.png`)
 }
