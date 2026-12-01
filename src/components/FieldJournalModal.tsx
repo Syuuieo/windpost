@@ -118,7 +118,7 @@ export function FieldJournalModal({
               替她收好的风声与异常回响
             </h2>
             <p className="mt-1 font-serif text-[12px] tracking-[0.04em] text-white/58">
-              {act ? `当前第 ${act} 幕 · ` : ''}已捕获叙事伏笔 {cluesFound.length}/4 · 草原奇物 {eggsFound.length}/3 · 草原地标 {discoveriesFound.length}/{WORLD_DISCOVERIES.length}
+              {act ? `当前第 ${act} 幕 · ` : ''}已捕获叙事伏笔 {cluesFound.length}/5 · 草原奇物 {eggsFound.length}/3 · 草原地标 {discoveriesFound.length}/{WORLD_DISCOVERIES.length}
               {memories.length > 0 ? ` · 胶片 ${memories.length} 帧` : ''}
             </p>
           </div>

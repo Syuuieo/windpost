@@ -61,6 +61,8 @@ interface DioramaExperienceProps {
   worldTitle?: string
   albumPreview?: boolean
   initialAlbumOpen?: boolean
+  onOpenAlbum?: () => void
+  onSceneChange?: (sceneId: DioramaSceneId) => void
   onExitWorld?: () => void
 }
 
@@ -88,6 +90,8 @@ export function DioramaExperience({
   worldTitle,
   albumPreview = false,
   initialAlbumOpen = false,
+  onOpenAlbum,
+  onSceneChange,
   onExitWorld,
 }: DioramaExperienceProps) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -668,6 +672,7 @@ export function DioramaExperience({
 
   const switchScene = (nextId: DioramaSceneId) => {
     setSceneId(nextId)
+    onSceneChange?.(nextId)
     const hour = defaultHourForScene(nextId)
     setMood(moodForHour(hour))
     setTimeHour(hour)
@@ -821,6 +826,16 @@ export function DioramaExperience({
         radioCode={activeRadioCode}
         worldTitle={worldTitle}
         muted={muted}
+        onEchoPublished={(echo) => {
+          setEchoLayer((prev) => {
+            const existing = prev.sceneId === sceneId ? prev.tokens : []
+            const nextTokens = [
+              { id: echo.id, message: echo.message, createdAt: echo.createdAt },
+              ...existing.filter((t) => t.id !== echo.id),
+            ].slice(0, 3)
+            return { sceneId, tokens: nextTokens }
+          })
+        }}
         harpOpen={harpOpen}
         onToggleHarp={() => setHarpOpen((value) => !value)}
         micUnavailable={micUnavailable}
@@ -833,7 +848,7 @@ export function DioramaExperience({
         flowPaused={flowPaused}
         onToggleFlowPaused={() => setFlowPaused((value) => !value)}
         albumCount={album.length}
-        onOpenAlbum={() => setAlbumOpen(true)}
+        onOpenAlbum={onOpenAlbum ?? (() => setAlbumOpen(true))}
         vantageLabel={vantageLabel}
         onTeleportVantage={() => {
           worldRef.current?.teleportToVantage()

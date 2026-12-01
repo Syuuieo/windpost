@@ -84,8 +84,7 @@ export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId
     text.includes('阿格拉') ||
     text.includes('泰姬陵') ||
     text.includes('agra') ||
-    text.includes('taj') ||
-    text.includes('shanghai')
+    text.includes('taj')
   ) {
     return 'agra'
   }
@@ -94,10 +93,7 @@ export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId
     text.includes('摩艾') ||
     text.includes('拉帕努伊') ||
     text.includes('rapanui') ||
-    text.includes('moai') ||
-    text.includes('南京') ||
-    text.includes('图书馆') ||
-    text.includes('library')
+    text.includes('moai')
   ) {
     return 'rapanui'
   }
@@ -106,8 +102,7 @@ export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId
     text.includes('斗兽场') ||
     text.includes('凯旋门') ||
     text.includes('rome') ||
-    text.includes('colosseum') ||
-    text.includes('wuhan')
+    text.includes('colosseum')
   ) {
     return 'rome'
   }
@@ -118,9 +113,7 @@ export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId
     text.includes('格里菲斯') ||
     text.includes('爱乐之城') ||
     text.includes('griffith') ||
-    text.includes('lalaland') ||
-    text.includes('悉尼') ||
-    text.includes('sydney')
+    text.includes('lalaland')
   ) {
     return 'griffith'
   }
@@ -129,10 +122,7 @@ export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId
     text.includes('金字塔') ||
     text.includes('斯芬克斯') ||
     text.includes('giza') ||
-    text.includes('pyramid') ||
-    text.includes('夏威夷') ||
-    text.includes('hawaii') ||
-    text.includes('sea')
+    text.includes('pyramid')
   ) {
     return 'giza'
   }
@@ -141,12 +131,7 @@ export function inferAlbumSceneId(city: string, presetId?: string): AlbumSceneId
     text.includes('格鲁吉亚') ||
     text.includes('圣剑') ||
     text.includes('乌什巴') ||
-    text.includes('georgia') ||
-    text.includes('拉萨') ||
-    text.includes('西藏') ||
-    text.includes('那曲') ||
-    text.includes('观星') ||
-    text.includes('observatory')
+    text.includes('georgia')
   ) {
     return 'georgia'
   }
@@ -352,6 +337,7 @@ export function clearAlbum(): void {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(STORAGE_KEY)
+      window.localStorage.removeItem(STAMPS_KEY)
     } catch {
       /* ignore */
     }

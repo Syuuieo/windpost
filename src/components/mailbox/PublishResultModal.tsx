@@ -117,7 +117,7 @@ export function PublishResultModal({
           >
             冲印明信片
           </button>
-          {result.visibility === 'public' && !locallyOnly && (
+          {result.visibility === 'public' && (
             <button
               type="button"
               className="rounded-full bg-signal px-5 py-2 font-serif text-[12.5px] font-medium text-[#170f07] transition hover:brightness-105"
@@ -126,7 +126,7 @@ export function PublishResultModal({
                 onOpenRadio(result.code)
               }}
             >
-              去电台看看
+              {locallyOnly ? '在电台查看' : '去电台看看'}
             </button>
           )}
         </div>

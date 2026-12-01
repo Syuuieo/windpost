@@ -38,6 +38,8 @@ const EMPTY_JOURNEY: JourneyState = {
   heartbeats: 0,
   echoesLeft: 0,
   visionsSent: 0,
+  albumSaves: 0,
+  lensCaptures: 0,
   visitDays: [],
   echoReadDay: null,
 }
@@ -90,10 +92,10 @@ describe('dailyEcho', () => {
 })
 
 describe('milestones', () => {
-  it('ships nine unique badges', () => {
+  it('ships eleven unique badges', () => {
     const badges = milestones(EMPTY_JOURNEY, EMPTY_RELAY)
-    expect(badges).toHaveLength(9)
-    expect(new Set(badges.map((badge) => badge.id)).size).toBe(9)
+    expect(badges).toHaveLength(11)
+    expect(new Set(badges.map((badge) => badge.id)).size).toBe(11)
     expect(badges.every((badge) => badge.done)).toBe(false)
   })
 
@@ -105,6 +107,8 @@ describe('milestones', () => {
       heartbeats: 2,
       echoesLeft: 1,
       visionsSent: 3,
+      albumSaves: 1,
+      lensCaptures: 1,
       visitDays: ['2026-11-21', '2026-11-22', '2026-11-23'],
     }
     const relay: StoryRelayState = { ...EMPTY_RELAY, completedPrologue: true, relayedCities: ['南京', '北京', '大理'] }

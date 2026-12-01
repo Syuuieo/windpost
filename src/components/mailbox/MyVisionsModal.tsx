@@ -129,18 +129,16 @@ export function MyVisionsModal({
                       仅本机 · 不可分享
                     </span>
                   )}
-                  {item.visibility === 'public' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose()
-                        onOpenRadio(item.code)
-                      }}
-                      className="rounded-full border border-white/18 px-3 py-1.5 font-serif text-[11.5px] text-white/75 transition hover:border-signal/55 hover:text-signal"
-                    >
-                      打开
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenRadio(item.code)
+                    }}
+                    className="rounded-full border border-white/18 px-3 py-1.5 font-serif text-[11.5px] text-white/75 transition hover:border-signal/55 hover:text-signal"
+                  >
+                    打开
+                  </button>
                   {item.deletable ? (
                     confirmCode === item.code ? (
                       <>

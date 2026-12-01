@@ -16,6 +16,7 @@ export interface SensoryLensModalProps {
   open: boolean
   onClose: () => void
   onSavedToAlbum?: (entry: AlbumEntry) => void
+  onOpenAlbum?: () => void
   onSendToPost: (entry: AlbumEntry) => void
 }
 
@@ -216,6 +217,7 @@ function formatRatioPct(ratio: number): number {
 function SensoryLensContent({
   onClose,
   onSavedToAlbum,
+  onOpenAlbum,
   onSendToPost,
 }: Omit<SensoryLensModalProps, 'open'>): JSX.Element {
   const [mode, setMode] = useState<LensMode>('idle')
@@ -1124,9 +1126,18 @@ function SensoryLensContent({
         {toastMessage && (
           <output
             aria-live="polite"
-            className="animate-fade-up pointer-events-none fixed right-6 bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-[95] rounded-full border border-[#f2c28b]/45 bg-[#050914]/92 px-4 py-2 font-serif text-[12.5px] tracking-[0.04em] text-[#ffe2bd] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+            className="animate-fade-up fixed right-6 bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-[95] flex items-center gap-2.5 rounded-full border border-[#f2c28b]/45 bg-[#050914]/92 px-4 py-2 font-serif text-[12.5px] tracking-[0.04em] text-[#ffe2bd] shadow-[0_12px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
           >
-            {toastMessage}
+            <span>{toastMessage}</span>
+            {savedEntryId && onOpenAlbum && (
+              <button
+                type="button"
+                onClick={onOpenAlbum}
+                className="rounded-full bg-signal/20 px-2.5 py-0.5 font-serif text-[11px] text-signal transition hover:bg-signal/35"
+              >
+                去纪念册查看 ›
+              </button>
+            )}
           </output>
         )}
       </div>
@@ -1138,6 +1149,7 @@ export function SensoryLensModal({
   open,
   onClose,
   onSavedToAlbum,
+  onOpenAlbum,
   onSendToPost,
 }: SensoryLensModalProps): JSX.Element | null {
   if (!open) return null
@@ -1145,6 +1157,7 @@ export function SensoryLensModal({
     <SensoryLensContent
       onClose={onClose}
       onSavedToAlbum={onSavedToAlbum}
+      onOpenAlbum={onOpenAlbum}
       onSendToPost={onSendToPost}
     />
   )

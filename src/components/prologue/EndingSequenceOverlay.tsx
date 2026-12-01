@@ -32,6 +32,7 @@ interface EndingSequenceOverlayProps {
   onExitToRitual: () => void
   onRespondCoreHeartbeat: () => void
   onNavigate: (module: ModuleId) => void
+  onDiveCore?: () => void
   onExportRoll: () => void
   onRestart: () => void
 }
@@ -57,6 +58,7 @@ export function EndingSequenceOverlay({
   onExitToRitual,
   onRespondCoreHeartbeat,
   onNavigate,
+  onDiveCore,
   onExportRoll,
   onRestart,
 }: EndingSequenceOverlayProps) {
@@ -300,7 +302,12 @@ export function EndingSequenceOverlay({
             )}
 
             <div className="pointer-events-auto mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              <button type="button" className="btn-primary" onClick={() => onNavigate('radio')}>
+              {onDiveCore && (
+                <button type="button" className="btn-primary" onClick={onDiveCore}>
+                  潜入地心 3D 耐压舱
+                </button>
+              )}
+              <button type="button" className={onDiveCore ? 'btn-ghost' : 'btn-primary'} onClick={() => onNavigate('radio')}>
                 带上她的眼睛 · 进入行星电台
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

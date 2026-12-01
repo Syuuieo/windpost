@@ -13,6 +13,8 @@ interface TopNavProps {
   onToggleSound: () => void
   onOpenSettings: () => void
   onOpenSensoryLens?: () => void
+  onOpenAlbum?: () => void
+  albumCount?: number
   hidden?: boolean
   canGoBack?: boolean
   onBack?: () => void
@@ -47,6 +49,8 @@ export function TopNav({
   onToggleSound,
   onOpenSettings,
   onOpenSensoryLens,
+  onOpenAlbum,
+  albumCount = 0,
   hidden = false,
   canGoBack = false,
   onBack,
@@ -156,6 +160,27 @@ export function TopNav({
               <span className="hidden font-serif text-[12px] tracking-[0.06em] md:inline">
                 传感透镜
               </span>
+            </button>
+          )}
+          {onOpenAlbum && (
+            <button
+              type="button"
+              onClick={onOpenAlbum}
+              aria-label="打开风信纪念册"
+              title="纪念册 · 12 城印记与留影"
+              className="hud-ink-soft flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/14 bg-[#060a14]/60 px-2.5 text-white/82 backdrop-blur-2xl transition hover:border-signal/50 hover:text-signal sm:h-9 sm:px-3"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="4" y="5" width="16" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="9.5" cy="10" r="1.4" fill="currentColor" />
+                <path d="M5.5 16.5l4.2-4.2 3.3 3.2 2.4-2.2 3.1 3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="hidden font-serif text-[12px] tracking-[0.06em] lg:inline">纪念册</span>
+              {albumCount > 0 && (
+                <span className="rounded-full bg-signal/18 px-1.5 py-0.2 font-mono text-[10px] text-signal">
+                  {albumCount}
+                </span>
+              )}
             </button>
           )}
           <button

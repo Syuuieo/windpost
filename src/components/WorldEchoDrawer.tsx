@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { countEcho, countHeartbeat } from '../services/journey'
 import { getRadioSignal, sendRadioHeartbeat } from '../services/visionApi'
 import type { RadioSignal, VisionEcho } from '../types/vision'
 
@@ -6,6 +7,7 @@ interface WorldEchoDrawerProps {
   code: string | null
   title: string
   muted: boolean
+  onEchoPublished?: (echo: VisionEcho) => void
 }
 
 interface EchoData {
@@ -22,7 +24,8 @@ function formatEchoTime(timestamp: number) {
   return `${month}.${day} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
+export function WorldEchoDrawer({ code, title, muted, onEchoPublished }: WorldEchoDrawerProps) {
+  const activeCode = code ?? 'CORE06'
   const [open, setOpen] = useState(false)
   const [data, setData] = useState<EchoData | null>(null)
   const [message, setMessage] = useState('')
@@ -39,12 +42,11 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
   }, [])
 
   useEffect(() => {
-    if (!code) return
     let alive = true
-    void getRadioSignal(code).then((signal) => {
+    void getRadioSignal(activeCode).then((signal) => {
       if (!alive) return
       setData({
-        code,
+        code: activeCode,
         signal,
         hearts: signal?.hearts ?? 0,
         echoes: signal?.echoes ?? [],
@@ -53,18 +55,18 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
     return () => {
       alive = false
     }
-  }, [code])
+  }, [activeCode])
 
-  const current = data?.code === code ? data : null
+  const current = data?.code === activeCode ? data : null
   const hearts = current?.hearts ?? 0
   const echoes = current?.echoes ?? []
-  const loading = Boolean(code && !current)
+  const loading = !current
 
   const applyHeartbeat = (nextHearts: number, nextEchoes: VisionEcho[]) => {
     setData((previous) => {
       const merged = nextEchoes.length > 0 ? nextEchoes : previous?.echoes ?? []
       return {
-        code: code ?? '',
+        code: activeCode,
         signal: previous?.signal ?? null,
         hearts: nextHearts,
         echoes: [...merged].sort((a, b) => b.createdAt - a.createdAt).slice(0, 12),
@@ -73,7 +75,7 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
   }
 
   const sendHeartbeat = async (withMessage: boolean) => {
-    if (!code || !current?.signal || busy) return
+    if (busy) return
     const cleanMessage = withMessage ? message.trim().slice(0, 120) : ''
     if (withMessage && !cleanMessage) {
       setNotice('先写一句想寄给这座奇境的回声')
@@ -82,8 +84,20 @@ export function WorldEchoDrawer({ code, title, muted }: WorldEchoDrawerProps) {
     setBusy(true)
     setNotice(null)
     try {
-      const result = await sendRadioHeartbeat(code, cleanMessage || undefined, hearts)
+      const result = await sendRadioHeartbeat(activeCode, cleanMessage || undefined, hearts)
       if (!mountedRef.current) return
+      countHeartbeat()
+      if (cleanMessage) {
+        countEcho()
+        const latest =
+          result.echoes.find((item) => item.message === cleanMessage) ??
+          result.echoes[0] ?? {
+            id: `local-${Date.now()}`,
+            message: cleanMessage,
+            createdAt: Date.now(),
+          }
+        onEchoPublished?.(latest)
+      }
       applyHeartbeat(result.hearts, result.echoes)
       if (cleanMessage) setMessage('')
       setNotice(cleanMessage ? '回声已沿中微子信道寄出' : '同频心跳已送达')

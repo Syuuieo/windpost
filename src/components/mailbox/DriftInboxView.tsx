@@ -9,6 +9,7 @@ import {
 } from '../../data/mailboxData'
 import { getPresetImage } from '../../data/presetVisions'
 import { inferAlbumSceneId, saveAlbumEntry, subscribeAlbum, type AlbumEntry } from '../../services/albumStorage'
+import { countHeartbeat } from '../../services/journey'
 import {
   getRadioSignal,
   listRadioSignals,
@@ -92,6 +93,7 @@ interface DriftInboxViewProps {
   soundOn: boolean
   muted: boolean
   onAlbumUpdated: (entries: AlbumEntry[]) => void
+  onRelayCity?: (city: string) => void
   onOpenRadio: (code: string) => void
   onToast: (message: string) => void
 }
@@ -101,6 +103,7 @@ export function DriftInboxView({
   soundOn,
   muted,
   onAlbumUpdated,
+  onRelayCity,
   onOpenRadio,
   onToast,
 }: DriftInboxViewProps) {
@@ -208,6 +211,8 @@ export function DriftInboxView({
       setResonating(true)
       try {
         const res = await sendRadioHeartbeat(activeMail.radioCode, undefined, activeMail.hearts)
+        countHeartbeat()
+        onRelayCity?.(activeMail.city)
         setDetailByCode((prev) => {
           const existing = prev[activeMail.radioCode!]
           if (!existing) return prev

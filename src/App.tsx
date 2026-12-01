@@ -5,8 +5,14 @@ import { voicePlayer } from './audio/voicePlayer'
 import { CloudDiveOverlay, type CloudDiveMode } from './components/CloudDiveOverlay'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { TopNav } from './components/TopNav'
-import type { AlbumEntry, DioramaSceneId } from './services/albumStorage'
-import { markVisitDay } from './services/journey'
+import {
+  getAlbumCount,
+  subscribeAlbum,
+  type AlbumEntry,
+  type DioramaSceneId,
+} from './services/albumStorage'
+import { countAlbumSave, countLensCapture, markVisitDay } from './services/journey'
+import { DIORAMA_SCENES } from './worlds/scenes'
 import {
   prefersReducedMotion,
   resetSettings,
@@ -54,14 +60,15 @@ const AdminConsole = lazy(() =>
 const SensoryLensModal = lazy(() =>
   import('./components/SensoryLensModal').then((m) => ({ default: m.SensoryLensModal })),
 )
+const GlobalAlbumDrawer = lazy(() =>
+  import('./components/GlobalAlbumDrawer').then((m) => ({ default: m.GlobalAlbumDrawer })),
+)
 
 interface PendingDiorama {
   sceneId: DioramaSceneId
   autoWalkMode: boolean
   nonce: number
   radioCode?: string | null
-  albumPreview?: boolean
-  initialAlbumOpen?: boolean
 }
 
 interface DiveState {
@@ -71,16 +78,6 @@ interface DiveState {
   targetTitle: string
   targetSub: string
   radioCode?: string | null
-}
-
-function makeAlbumPreview(): PendingDiorama {
-  return {
-    sceneId: 'agra',
-    autoWalkMode: false,
-    nonce: Date.now(),
-    albumPreview: true,
-    initialAlbumOpen: true,
-  }
 }
 
 function readInitialDiorama(): PendingDiorama | null {
@@ -93,7 +90,7 @@ function readInitialDiorama(): PendingDiorama | null {
       nonce: 1,
     }
   }
-  return isLegacyDioramaHash(window.location.hash) ? makeAlbumPreview() : null
+  return null
 }
 
 function ChannelLoading() {
@@ -148,6 +145,10 @@ export default function App() {
   const [pendingPostEntry, setPendingPostEntry] = useState<AlbumEntry | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [lensOpen, setLensOpen] = useState(false)
+  const [albumOpen, setAlbumOpen] = useState(
+    () => typeof window !== 'undefined' && !readSignalCode() && isLegacyDioramaHash(window.location.hash),
+  )
+  const [albumCount, setAlbumCount] = useState(() => getAlbumCount())
   const [cinemaHidden, setCinemaHidden] = useState(false)
   const [pendingDiorama, setPendingDiorama] = useState<PendingDiorama | null>(readInitialDiorama)
   const [diveState, setDiveState] = useState<DiveState | null>(null)
@@ -181,23 +182,23 @@ export default function App() {
     [],
   )
 
+  const lastHashRef = useRef<string>(typeof window !== 'undefined' ? window.location.hash : '')
+
+  const recordSyncedHash = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      lastHashRef.current = window.location.hash
+    }
+  }, [])
+
   const exitWorld = useCallback(() => {
     setPendingDiorama(null)
     syncModuleHash('radio', true)
-  }, [])
+    recordSyncedHash()
+  }, [recordSyncedHash])
 
-  const openRadioAlbum = useCallback(() => {
-    removeSignalFromUrl()
-    setSignalCode(null)
-    setRadioFocusCode(null)
-    setRadioAutoOpen(false)
-    if (module !== 'radio') {
-      setNavHistory((history) => [...history, module].slice(-8))
-    }
-    setModule('radio')
-    setPendingDiorama(makeAlbumPreview())
-    syncModuleHash('radio', false)
-  }, [module])
+  const openGlobalAlbum = useCallback(() => {
+    setAlbumOpen(true)
+  }, [])
 
   const handleDiveMidpoint = useCallback(() => {
     if (!diveState) return
@@ -216,7 +217,8 @@ export default function App() {
     }
     setModule('radio')
     syncWorldHash(diveState.sceneId, false)
-  }, [diveState, module])
+    recordSyncedHash()
+  }, [diveState, module, recordSyncedHash])
 
   const handleDiveDone = useCallback(() => {
     setDiveState(null)
@@ -261,6 +263,7 @@ export default function App() {
 
   useEffect(() => {
     markVisitDay()
+    return subscribeAlbum(() => setAlbumCount(getAlbumCount()))
   }, [])
 
   useEffect(() => {
@@ -294,19 +297,19 @@ export default function App() {
     return () => query.removeEventListener('change', onChange)
   }, [])
 
-  const lastHashRef = useRef<string>(typeof window !== 'undefined' ? window.location.hash : '')
-
   useEffect(() => {
     if (signalCode || adminMode) return
     if (isLegacyDioramaHash(window.location.hash)) {
       syncModuleHash('radio', true)
+      recordSyncedHash()
       return
     }
     if (parseWorldFromHash(window.location.hash)) return
     if (!parseModuleFromHash(window.location.hash)) {
       syncModuleHash(module, true)
+      recordSyncedHash()
     }
-  }, [signalCode, module, adminMode])
+  }, [signalCode, module, adminMode, recordSyncedHash])
 
   useEffect(() => {
     if (signalCode) return
@@ -322,9 +325,11 @@ export default function App() {
       if (isLegacyDioramaHash(currentHash)) {
         setRadioFocusCode(null)
         setRadioAutoOpen(false)
-        setPendingDiorama(makeAlbumPreview())
+        setPendingDiorama(null)
+        setAlbumOpen(true)
         setModule('radio')
         syncModuleHash('radio', true)
+        recordSyncedHash()
         return
       }
       const worldId = parseWorldFromHash(currentHash)
@@ -356,12 +361,12 @@ export default function App() {
       window.removeEventListener('hashchange', onHashOrPop)
       window.removeEventListener('popstate', onHashOrPop)
     }
-  }, [module, signalCode, adminMode, pendingDiorama])
+  }, [module, signalCode, adminMode, pendingDiorama, recordSyncedHash])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'KeyH' || event.metaKey || event.ctrlKey || event.altKey) return
-      if (settingsOpen || adminMode || lensOpen || Boolean(signalCode) || hasOpenModal()) return
+      if (settingsOpen || adminMode || lensOpen || albumOpen || Boolean(signalCode) || hasOpenModal()) return
       const target = event.target as HTMLElement | null
       if (target) {
         const tag = target.tagName
@@ -374,7 +379,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [adminMode, lensOpen, settingsOpen, signalCode])
+  }, [adminMode, albumOpen, lensOpen, settingsOpen, signalCode])
 
   const calmMotion = settings.reducedMotion || systemReducedMotion
 
@@ -393,6 +398,7 @@ export default function App() {
     }
     setModule(next)
     syncModuleHash(next, false)
+    recordSyncedHash()
   }
 
   const goHome = () => {
@@ -403,6 +409,7 @@ export default function App() {
     setNavHistory([])
     setModule('prologue')
     syncModuleHash('prologue', false)
+    recordSyncedHash()
     setPrologueExitTick((tick) => tick + 1)
   }
 
@@ -423,11 +430,13 @@ export default function App() {
         setRadioAutoOpen(false)
         setModule(previous)
         syncModuleHash(previous, true)
+        recordSyncedHash()
       } else {
         setRadioFocusCode(null)
         setRadioAutoOpen(false)
         setModule('prologue')
         syncModuleHash('prologue', true)
+        recordSyncedHash()
       }
       return
     }
@@ -446,6 +455,7 @@ export default function App() {
     }
     setModule('radio')
     syncModuleHash('radio', false)
+    recordSyncedHash()
   }
 
   const enterPost = () => {
@@ -456,6 +466,7 @@ export default function App() {
     }
     setModule('post')
     syncModuleHash('post', false)
+    recordSyncedHash()
   }
 
   const toggleSound = async () => {
@@ -480,6 +491,7 @@ export default function App() {
     setAdminMode(true)
     try {
       window.history.pushState({}, '', `${window.location.pathname}${window.location.search}#/admin`)
+      recordSyncedHash()
     } catch {
       /* ignore */
     }
@@ -487,6 +499,7 @@ export default function App() {
 
   const exitAdmin = () => {
     syncModuleHash(module, true)
+    recordSyncedHash()
     setAdminMode(false)
   }
 
@@ -531,7 +544,12 @@ export default function App() {
                 sound={sound}
                 active
                 onNavigate={navigate}
-                onOpenKeepsake={openRadioAlbum}
+                onOpenKeepsake={openGlobalAlbum}
+                onDiveWorld={diveIntoWorld}
+                onSendToPost={(entry) => {
+                  setPendingPostEntry(entry)
+                  navigate('post')
+                }}
                 relay={relay}
                 onRelayUpdate={updateRelay}
                 onPhaseChange={setProloguePhase}
@@ -556,7 +574,7 @@ export default function App() {
                 onBack={goBack}
                 onCompose={() => navigate('post')}
                 onDiveWorld={diveIntoWorld}
-                onOpenAlbum={openRadioAlbum}
+                onOpenAlbum={openGlobalAlbum}
                 onOpenSensoryLens={openSensoryLens}
               />
             )}
@@ -573,16 +591,24 @@ export default function App() {
                 cinemaHidden={cinemaHidden}
                 onToggleCinemaHidden={toggleCinema}
                 onRecordCity={recordCityRelay}
-                onGoPrologue={() => navigate('prologue')}
                 onSendToPost={(entry) => {
                   setPendingPostEntry(entry)
                   navigate('post')
                 }}
+                onOpenAlbum={openGlobalAlbum}
+                onSceneChange={(nextId) => {
+                  const nextMeta = DIORAMA_SCENES.find((s) => s.id === nextId)
+                  setPendingDiorama((prev) =>
+                    prev
+                      ? { ...prev, sceneId: nextId, radioCode: nextMeta?.radio?.code ?? null }
+                      : prev,
+                  )
+                  syncWorldHash(nextId, false)
+                  recordSyncedHash()
+                }}
                 immersive
                 radioCode={pendingDiorama.radioCode ?? null}
                 worldTitle={pendingDiorama.sceneId === 'core' ? '地心深处 · 落日六号' : undefined}
-                albumPreview={pendingDiorama.albumPreview}
-                initialAlbumOpen={pendingDiorama.initialAlbumOpen}
                 onExitWorld={exitWorld}
               />
             )}
@@ -594,7 +620,7 @@ export default function App() {
                 onConsumeInitialEntry={() => setPendingPostEntry(null)}
                 onRelayCity={recordCityRelay}
                 onBack={goBack}
-                onOpenRadio={(code) => enterRadio(code, false)}
+                onOpenRadio={(code) => enterRadio(code, true)}
               />
             )}
           </>
@@ -609,6 +635,8 @@ export default function App() {
         onToggleSound={toggleSound}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenSensoryLens={openSensoryLens}
+        onOpenAlbum={openGlobalAlbum}
+        albumCount={albumCount}
         hidden={cinemaHidden || (module === 'radio' && Boolean(pendingDiorama))}
         canGoBack={Boolean(signalCode) || module !== 'prologue' || prologuePhase !== 'ritual'}
         onBack={goBack}
@@ -643,8 +671,32 @@ export default function App() {
           <SensoryLensModal
             open={lensOpen}
             onClose={() => setLensOpen(false)}
-            onSendToPost={(entry) => {
+            onSavedToAlbum={() => {
+              countAlbumSave()
+              countLensCapture()
+            }}
+            onOpenAlbum={() => {
               setLensOpen(false)
+              setAlbumOpen(true)
+            }}
+            onSendToPost={(entry) => {
+              countLensCapture()
+              setLensOpen(false)
+              setPendingPostEntry(entry)
+              navigate('post')
+            }}
+          />
+        </Suspense>
+      )}
+
+      {albumOpen && (
+        <Suspense fallback={null}>
+          <GlobalAlbumDrawer
+            open={albumOpen}
+            relay={relay}
+            onClose={() => setAlbumOpen(false)}
+            onDiveWorld={diveIntoWorld}
+            onSendToPost={(entry) => {
               setPendingPostEntry(entry)
               navigate('post')
             }}

@@ -35,6 +35,7 @@ interface NarrativeModalsProps {
   onMeadowNoteChange: (val: string) => void
   onConfirmSaveMeadowShot: () => void
   onGoDiorama: () => void
+  onSendMeadowShotToPost?: () => void
 }
 
 interface TruthRevealOverlayProps {
@@ -146,6 +147,7 @@ export function NarrativeModals({
   onMeadowNoteChange,
   onConfirmSaveMeadowShot,
   onGoDiorama,
+  onSendMeadowShotToPost,
 }: NarrativeModalsProps) {
   return (
     <>
@@ -219,6 +221,11 @@ export function NarrativeModals({
               <button type="button" onClick={onCloseMeadowShot} className="btn-ghost">
                 继续漫步
               </button>
+              {onSendMeadowShotToPost && (
+                <button type="button" onClick={onSendMeadowShotToPost} className="btn-ghost">
+                  直接寄往邮局
+                </button>
+              )}
               {meadowSaved ? (
                 <button type="button" onClick={onGoDiorama} className="btn-primary">
                   去纪念册查看 ›

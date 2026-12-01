@@ -30,6 +30,11 @@ import {
 import { loadAlbum, loadAlbumAsync, subscribeAlbum, type AlbumEntry } from '../services/albumStorage'
 import { cityProfileFor } from '../data/legacyCityCompat'
 import { countVisionSent } from '../services/journey'
+import {
+  clearMailboxDraft,
+  loadMailboxDraft,
+  saveMailboxDraft,
+} from '../services/sessionState'
 import { deleteMyVision, listMyVisions, publishRadioSignal, type MyVision } from '../services/visionApi'
 import { compressImage, dataUrlBytes, formatBytes } from '../utils/imageCompress'
 import { POSTCARD_TONES, type PostcardTone } from '../utils/postcardExport'
@@ -82,6 +87,8 @@ export function PostVisionStudio({
   onConsumeInitialEntry,
 }: PostVisionStudioProps) {
   const firstPreset = VISION_PRESETS[0]
+  const [savedDraft] = useState(() => (initialAlbumEntry ? { draft: null, image: null } : loadMailboxDraft()))
+  const draft = savedDraft.draft
   const initialCityProfile = initialAlbumEntry ? cityProfileFor(initialAlbumEntry.city) : null
   const [mixer] = useState(() => new AmbientMixer())
   const [packetId] = useState(makeId)
@@ -96,50 +103,69 @@ export function PostVisionStudio({
     initialAlbumEntry ? 'letter' : 'viewport',
   )
   const [selectedStampId, setSelectedStampId] = useState<string>(() =>
-    initialAlbumEntry ? findStampForCity(initialAlbumEntry.city) : findStampForCity(firstPreset.city),
+    initialAlbumEntry
+      ? findStampForCity(initialAlbumEntry.city)
+      : draft?.stampId || findStampForCity(firstPreset.city),
   )
-  const [selectedFrameId, setSelectedFrameId] = useState<CardFrameMeta['id']>('navy-gold')
-  const [selectedSticker, setSelectedSticker] = useState<string>(CARD_STICKERS[0])
+  const [selectedFrameId, setSelectedFrameId] = useState<CardFrameMeta['id']>(
+    () => (draft?.frameId as CardFrameMeta['id']) || 'navy-gold',
+  )
+  const [selectedSticker, setSelectedSticker] = useState<string>(() => draft?.sticker || CARD_STICKERS[0])
   const [letterWeather, setLetterWeather] = useState<string>(() =>
-    initialAlbumEntry?.mood === 'night'
-      ? '星夜晴朗'
-      : initialAlbumEntry?.mood === 'dawn'
-        ? '晨光微风'
-        : '黄昏微风',
+    initialAlbumEntry
+      ? initialAlbumEntry.mood === 'night'
+        ? '星夜晴朗'
+        : initialAlbumEntry.mood === 'dawn'
+          ? '晨光微风'
+          : '黄昏微风'
+      : draft?.weather || '黄昏微风',
   )
   const [letterBody, setLetterBody] = useState<string>(
     () =>
+      initialAlbumEntry?.promiseQuote ||
       initialAlbumEntry?.note ||
+      draft?.letter ||
+      relay?.wish ||
       '把今天看到的这一刻风景和心情折进明信片，贴好当地邮票寄给远方的你。',
   )
   const [sensoryOpen, setSensoryOpen] = useState(false)
 
   const [presetId, setPresetId] = useState<string | null>(() =>
-    initialAlbumEntry ? null : firstPreset.id,
+    initialAlbumEntry ? null : draft ? draft.presetId : firstPreset.id,
   )
   const [image, setImage] = useState(() =>
-    initialAlbumEntry ? initialAlbumEntry.image : getPresetImage(firstPreset.id),
+    initialAlbumEntry
+      ? initialAlbumEntry.image
+      : savedDraft.image || (draft?.presetId ? getPresetImage(draft.presetId) : getPresetImage(firstPreset.id)),
   )
   const [title, setTitle] = useState(() =>
-    initialAlbumEntry ? initialAlbumEntry.sceneTitle : firstPreset.title,
+    initialAlbumEntry ? initialAlbumEntry.sceneTitle : draft?.title || firstPreset.title,
   )
-  const [sender, setSender] = useState('扫码旅人')
+  const [sender, setSender] = useState(() => draft?.sender || '扫码旅人')
   const [city, setCity] = useState(() =>
-    initialAlbumEntry ? initialAlbumEntry.city : firstPreset.city,
+    initialAlbumEntry ? initialAlbumEntry.city : draft?.city || firstPreset.city,
   )
   const [particles, setParticles] = useState<ParticleKind>(() =>
-    initialAlbumEntry?.mood === 'night' ? 'firefly' : firstPreset.particles,
+    initialAlbumEntry
+      ? initialAlbumEntry.mood === 'night'
+        ? 'firefly'
+        : firstPreset.particles
+      : ((draft?.particles as ParticleKind) || firstPreset.particles),
   )
   const [ambience, setAmbience] = useState<AmbientKind>(() => {
-    if (!initialAlbumEntry) return firstPreset.ambience
-    return initialCityProfile?.ambience ?? 'wind'
+    if (initialAlbumEntry) {
+      return initialCityProfile?.ambience ?? (initialAlbumEntry.mood === 'night' ? 'night' : 'wind')
+    }
+    return (draft?.ambience as AmbientKind) || firstPreset.ambience
   })
   const [tempC, setTempC] = useState(() => {
-    if (!initialAlbumEntry) return firstPreset.tempC
-    return initialCityProfile?.tempC ?? 18
+    if (initialAlbumEntry) {
+      return initialCityProfile?.tempC ?? (initialAlbumEntry.mood === 'night' ? 12 : initialAlbumEntry.mood === 'dawn' ? 16 : 20)
+    }
+    return draft?.tempC ?? firstPreset.tempC
   })
-  const [windLevel, setWindLevel] = useState(firstPreset.windLevel)
-  const [scent, setScent] = useState(firstPreset.scentTag)
+  const [windLevel, setWindLevel] = useState(() => draft?.windLevel ?? firstPreset.windLevel)
+  const [scent, setScent] = useState(() => draft?.scentTag ?? firstPreset.scentTag)
   const [focus, setFocus] = useState<FocusPoint[]>(() =>
     initialAlbumEntry
       ? [
@@ -150,7 +176,7 @@ export function PostVisionStudio({
             note: initialAlbumEntry.note,
           },
         ]
-      : firstPreset.focus,
+      : draft?.focus ?? firstPreset.focus,
   )
 
   const {
@@ -174,19 +200,61 @@ export function PostVisionStudio({
   const [volume, setVolume] = useState(0.62)
   const [soundOn, setSoundOn] = useState(false)
   const [mode, setMode] = useState<StudioMode>('edit')
-  const [step, setStep] = useState<1 | 2 | 3>(() => (initialAlbumEntry ? 2 : 1))
+  const [step, setStep] = useState<1 | 2 | 3>(() => (initialAlbumEntry ? 2 : draft?.step ?? 1))
   const [previewCreatedAt, setPreviewCreatedAt] = useState(() => Date.now())
-  const consumedEntryRef = useRef<AlbumEntry | null>(initialAlbumEntry ?? null)
+  const consumedEntryIdRef = useRef<string | null>(initialAlbumEntry?.id ?? null)
 
   useEffect(() => {
     if (!initialAlbumEntry) return
-    if (consumedEntryRef.current && consumedEntryRef.current !== initialAlbumEntry) {
+    if (consumedEntryIdRef.current !== initialAlbumEntry.id) {
       applyAlbumCard(initialAlbumEntry)
     }
-    consumedEntryRef.current = initialAlbumEntry
+    consumedEntryIdRef.current = initialAlbumEntry.id
     onConsumeInitialEntry?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialAlbumEntry, onConsumeInitialEntry])
+
+  useEffect(() => {
+    saveMailboxDraft(
+      {
+        title,
+        sender,
+        city,
+        letter: letterBody,
+        weather: letterWeather,
+        scentTag: scent,
+        sticker: selectedSticker,
+        stampId: selectedStampId,
+        frameId: selectedFrameId,
+        particles,
+        ambience,
+        tempC,
+        windLevel,
+        step,
+        presetId,
+        focus,
+      },
+      presetId ? null : image,
+    )
+  }, [
+    ambience,
+    city,
+    focus,
+    image,
+    letterBody,
+    letterWeather,
+    particles,
+    presetId,
+    scent,
+    selectedFrameId,
+    selectedStampId,
+    selectedSticker,
+    sender,
+    step,
+    tempC,
+    title,
+    windLevel,
+  ])
 
   useEffect(() => {
     let alive = true
@@ -296,6 +364,8 @@ export function PostVisionStudio({
   }
 
   const applyAlbumCard = (entry: AlbumEntry) => {
+    const profile = cityProfileFor(entry.city)
+    setMailboxTab('compose')
     setPresetId(null)
     setCreatedAt(Date.now())
     setImage(entry.image)
@@ -303,12 +373,15 @@ export function PostVisionStudio({
     setCity(entry.city)
     setSelectedStampId(findStampForCity(entry.city))
     setLetterWeather(entry.mood === 'night' ? '星夜晴朗' : entry.mood === 'dawn' ? '晨光微风' : '黄昏晴朗')
-    setLetterBody(entry.note || '在纪念册里挑了这张风景，写信寄给你。')
+    setLetterBody(entry.promiseQuote || entry.note || '在纪念册里挑了这张风景，写信寄给你。')
+    setParticles(entry.mood === 'night' ? 'firefly' : 'none')
+    setAmbience(profile?.ambience ?? (entry.mood === 'night' ? 'night' : 'wind'))
+    setTempC(profile?.tempC ?? (entry.mood === 'night' ? 12 : entry.mood === 'dawn' ? 16 : 20))
     setFocus([{ id: 'alb-' + entry.id, x: 0.5, y: 0.54, note: entry.note.slice(0, 88) }])
     setUploadNote('纪念册精选卡片 · ' + entry.city)
     setCardView('letter')
     setStep(2)
-    showToast('已装载纪念册卡片 · 请挑一枚当地邮票')
+    showToast('已装载卡片与光学情绪 · 请挑一枚当地邮票')
   }
 
   const sampleIndexRef = useRef(0)
@@ -473,6 +546,7 @@ export function PostVisionStudio({
     try {
       const result = await publishRadioSignal(packet, visibility)
       countVisionSent()
+      clearMailboxDraft()
       if (visibility === 'public') onRelayCity?.(packet.city)
       setPublishResult(result)
       setPublishOpen(true)
@@ -614,6 +688,7 @@ export function PostVisionStudio({
             soundOn={soundOn}
             muted={muted}
             onAlbumUpdated={setAlbumEntries}
+            onRelayCity={onRelayCity}
             onOpenRadio={onOpenRadio}
             onToast={showToast}
           />
@@ -778,8 +853,8 @@ export function PostVisionStudio({
                       纪念册暂无照片：可在「行星电台 · 我的纪念册」或「序章按 P」拍下风景卡片后直接来此贴邮票寄出，也可先用下方预设风景。
                     </div>
                   ) : (
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                      {albumEntries.slice(0, 6).map((entry) => {
+                    <div className="mt-2 grid max-h-[150px] grid-cols-3 gap-2 overflow-y-auto pr-0.5">
+                      {albumEntries.map((entry) => {
                         const active = image === entry.image
                         return (
                           <button
@@ -805,6 +880,47 @@ export function PostVisionStudio({
                           </button>
                         )
                       })}
+                    </div>
+                  )}
+                  {Boolean(relay?.memories?.length) && (
+                    <div className="mt-3">
+                      <div className="font-serif text-[11px] text-signal/80">
+                        序章 · 草原记忆胶片 ({relay?.memories.length})
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-3 gap-2">
+                        {relay!.memories.map((frame, idx) => (
+                          <button
+                            key={`${frame.act}-${frame.title}-${idx}`}
+                            type="button"
+                            onClick={() =>
+                              applyAlbumCard({
+                                id: `mem-${idx}-${frame.act}`,
+                                sceneId: 'meadow',
+                                sceneTitle: `序章 · ${frame.title}`,
+                                city: '大草原',
+                                mood: 'dusk',
+                                image: frame.dataUrl,
+                                note: frame.title,
+                                interactions: 1,
+                                createdAt: Date.now(),
+                                promiseQuote: relay?.wish || relay?.promise || frame.title,
+                              })
+                            }
+                            className="group relative overflow-hidden rounded-2xl border border-white/14 text-left transition hover:border-signal/55"
+                          >
+                            <img
+                              src={frame.dataUrl}
+                              alt={frame.title}
+                              className="h-[52px] w-full object-cover opacity-88 transition group-hover:opacity-100"
+                              draggable={false}
+                            />
+                            <span className="absolute inset-0 bg-gradient-to-t from-[#081022]/90 via-transparent to-transparent" />
+                            <span className="absolute bottom-1 left-1.5 right-1.5 block truncate font-serif text-[10px] text-[#fff8ee]">
+                              {frame.act} · {frame.title}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1337,6 +1453,7 @@ export function PostVisionStudio({
                     <button
                       type="button"
                       onClick={() => {
+                        setCardView('viewport')
                         setMode('edit')
                         showToast('轻点上方画面任意处，即可贴上留言')
                       }}

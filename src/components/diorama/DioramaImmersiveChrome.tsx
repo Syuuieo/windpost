@@ -1,5 +1,6 @@
 import type { DioramaSceneId } from '../../services/albumStorage'
 import type { DioramaProgressSnapshot, DioramaSceneMeta } from '../../scenes/diorama/types'
+import type { VisionEcho } from '../../types/vision'
 import { WorldEchoDrawer } from '../WorldEchoDrawer'
 
 interface DioramaImmersiveChromeProps {
@@ -21,6 +22,7 @@ interface DioramaImmersiveChromeProps {
   radioCode: string | null
   worldTitle?: string
   muted: boolean
+  onEchoPublished?: (echo: VisionEcho) => void
   harpOpen: boolean
   onToggleHarp: () => void
   micUnavailable: boolean
@@ -58,6 +60,7 @@ export function DioramaImmersiveChrome({
   radioCode,
   worldTitle,
   muted,
+  onEchoPublished,
   harpOpen,
   onToggleHarp,
   micUnavailable,
@@ -154,6 +157,7 @@ export function DioramaImmersiveChrome({
                   code={radioCode}
                   title={worldTitle ?? `${activeMeta.city} · ${activeMeta.title}`}
                   muted={muted}
+                  onEchoPublished={onEchoPublished}
                 />
               </div>
               <button

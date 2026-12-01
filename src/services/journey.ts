@@ -8,6 +8,8 @@ export interface JourneyState {
   heartbeats: number
   echoesLeft: number
   visionsSent: number
+  albumSaves: number
+  lensCaptures: number
   visitDays: string[]
   echoReadDay: string | null
 }
@@ -21,6 +23,8 @@ const DEFAULT_JOURNEY: JourneyState = {
   heartbeats: 0,
   echoesLeft: 0,
   visionsSent: 0,
+  albumSaves: 0,
+  lensCaptures: 0,
   visitDays: [],
   echoReadDay: null,
 }
@@ -50,6 +54,8 @@ function normalize(raw: unknown): JourneyState {
     heartbeats: counter(raw.heartbeats),
     echoesLeft: counter(raw.echoesLeft),
     visionsSent: counter(raw.visionsSent),
+    albumSaves: counter(raw.albumSaves),
+    lensCaptures: counter(raw.lensCaptures),
     visitDays: strings(raw.visitDays, MAX_VISIT_DAYS),
     echoReadDay: typeof raw.echoReadDay === 'string' ? raw.echoReadDay : null,
   }
@@ -136,6 +142,19 @@ export function countVisionSent() {
   commit({ ...current, visionsSent: current.visionsSent + 1 })
 }
 
+export function countAlbumSave() {
+  commit({ ...current, albumSaves: current.albumSaves + 1 })
+}
+
+export function countLensCapture() {
+  commit({ ...current, lensCaptures: current.lensCaptures + 1 })
+}
+
+export function resetPrologueEggs() {
+  if (current.eggsFound.length === 0) return
+  commit({ ...current, eggsFound: [] })
+}
+
 export function markEchoRead(day: string) {
   if (current.echoReadDay === day) return
   commit({ ...current, echoReadDay: day })
@@ -217,6 +236,20 @@ export function milestones(journey: JourneyState, relay: StoryRelayState): Miles
       hint: '在不同的三天回到这里',
       done: days >= 3,
       progress: `${days} / 3 天`,
+    },
+    {
+      id: 'keepsake-album',
+      title: '珍藏一帧留影',
+      hint: '在草原或奇境中拍下照片收进纪念册',
+      done: journey.albumSaves >= 1,
+      progress: `${journey.albumSaves} 帧`,
+    },
+    {
+      id: 'sensory-lens',
+      title: '现实光学采样',
+      hint: '用传感透镜采集一次真实光线',
+      done: journey.lensCaptures >= 1,
+      progress: `${journey.lensCaptures} 次`,
     },
   ]
 }

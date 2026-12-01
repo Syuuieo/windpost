@@ -29,14 +29,17 @@ function loadPrologueSceneModule() {
   }
   return prologueScenePromise
 }
-import { saveAlbumEntry } from '../services/albumStorage'
+import { saveAlbumEntry, type AlbumEntry, type DioramaSceneId } from '../services/albumStorage'
+import type { CloudDiveMode } from './CloudDiveOverlay'
 import { LandscapeHint, TouchControls } from './TouchControls'
 import { getSettings, isCoarsePointer, prefersReducedMotion, subscribeSettings, updateSettings, type QualityTier } from '../services/settings'
 import {
+  countAlbumSave,
   dailyEcho,
   markActSeen,
   markEggFound,
   markEchoRead,
+  resetPrologueEggs,
   todayKey,
   useJourney,
 } from '../services/journey'
@@ -73,6 +76,8 @@ interface PrologueExperienceProps {
   active: boolean
   onNavigate: (module: ModuleId) => void
   onOpenKeepsake?: () => void
+  onDiveWorld?: (sceneId: DioramaSceneId, title: string, mode: CloudDiveMode, radioCode?: string | null) => void
+  onSendToPost?: (entry: AlbumEntry) => void
   relay?: StoryRelayState
   onRelayUpdate?: (patch: Partial<StoryRelayState>) => void
   onPhaseChange?: (phase: Phase) => void
@@ -226,6 +231,8 @@ export function PrologueExperience({
   active,
   onNavigate,
   onOpenKeepsake,
+  onDiveWorld,
+  onSendToPost,
   relay,
   onRelayUpdate,
   onPhaseChange,
@@ -954,6 +961,7 @@ export function PrologueExperience({
       promiseQuote: epilogueNote ?? undefined,
     })
     setMeadowSaved(true)
+    countAlbumSave()
     sound.playChime([523.25, 659.25, 783.99], 0.045, 2.0)
     showToast('已收入「行星电台 · 我的纪念册」', 2600)
   }, [epilogueNote, meadowNote, meadowShot, showToast, sound])
@@ -1068,6 +1076,7 @@ export function PrologueExperience({
     void sound.unlock()
     sceneRef.current?.launchWishMeteor()
     sound.playWishMeteor()
+    onRelayUpdate?.({ wish: text })
     setWishBanner(text)
     setWishInput('')
     setWishOpen(false)
@@ -1078,7 +1087,7 @@ export function PrologueExperience({
       setWishBanner(null)
       wishBannerTimerRef.current = null
     }, 5200)
-  }, [sound, wishInput])
+  }, [onRelayUpdate, sound, wishInput])
 
   const toggleHarpDrawer = useCallback(() => {
     void sound.unlock()
@@ -2254,6 +2263,7 @@ export function PrologueExperience({
     clearTimers()
     setEggsFound([])
     eggsRef.current = []
+    resetPrologueEggs()
     setMemories([])
     onRelayUpdate?.({ completedPrologue: false, promise: null, wish: null, cluesFound: [] })
     setEpilogueNote(null)
@@ -3380,6 +3390,29 @@ export function PrologueExperience({
         onCloseMeadowShot={() => setMeadowShot(null)}
         onMeadowNoteChange={setMeadowNote}
         onConfirmSaveMeadowShot={confirmSaveMeadowShot}
+        onSendMeadowShotToPost={
+          onSendToPost && meadowShot
+            ? () => {
+                const isNight = meadowShot.hour >= 19.5 || meadowShot.hour < 5.5
+                const entry: AlbumEntry = {
+                  id: `meadow-${Date.now()}`,
+                  sceneId: 'meadow',
+                  sceneTitle: `${meadowShot.placeName} · ${formatClockHour(meadowShot.hour)}`,
+                  city: '大草原',
+                  mood: isNight ? 'night' : 'dusk',
+                  image: meadowShot.image,
+                  note: meadowNote.trim() || `在${meadowShot.placeName}替你定格了一阵地面上的风。`,
+                  interactions: discoveriesRef.current.length,
+                  createdAt: Date.now(),
+                  promiseQuote: epilogueNote ?? undefined,
+                }
+                saveAlbumEntry(entry)
+                countAlbumSave()
+                setMeadowShot(null)
+                onSendToPost(entry)
+              }
+            : undefined
+        }
         onGoDiorama={() => {
           setMeadowShot(null)
           // 旧纪念册入口已合并到行星电台。
@@ -3411,6 +3444,11 @@ export function PrologueExperience({
         onExitToRitual={exitToRitual}
         onRespondCoreHeartbeat={respondCoreHeartbeat}
         onNavigate={onNavigate}
+        onDiveCore={
+          onDiveWorld
+            ? () => onDiveWorld('core', '地心深处 · 落日六号', 'core', null)
+            : undefined
+        }
         onExportRoll={() => void handleExportRoll()}
         onRestart={restart}
       />
