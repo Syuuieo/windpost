@@ -8,15 +8,10 @@ import { buildHarbinCity } from './cities/harbin'
 import { computeSolarProfile, createCinemaGodRayPass } from './cinemaPass'
 import {
   buildFlowFieldSky,
-  buildPainterlyRiver,
-  buildPainterlySkyLayer,
-  buildRiverLanterns,
   buildStarHaloTexture,
   buildStarHalos,
-  buildStarlightWishShower,
-  buildStarryConstellation,
   createPainterlyTextures,
-} from './painterlyEngine'
+} from '../../engine/fx/painterlySky'
 import type { DioramaBuilderCtx } from './types'
 import { DIORAMA_SCENES } from './types'
 import type { DioramaSceneId } from '../../services/albumStorage'
@@ -136,45 +131,6 @@ describe('Phase 1 pure-3D cinema features', () => {
     }
   })
 
-  it('builds Van Gogh painterly 3D engine layers (sky strokes, Big Dipper, river pillars, lanterns, wish shower)', () => {
-    const parent = new THREE.Group()
-    const glowTex = new THREE.CanvasTexture()
-    const pTex = createPainterlyTextures()
-
-    const sky = buildPainterlySkyLayer(parent, pTex.brushStrokeTex)
-    expect(sky.instancedMesh.count).toBe(1500)
-    sky.update(1.0, 0.05, 0.5)
-    sky.setPalette(0.95, 21.5)
-
-    const constellation = buildStarryConstellation(parent, pTex.starburstTex, glowTex)
-    expect(constellation.bigDipperStars.length).toBe(7)
-    constellation.triggerBigDipper()
-    constellation.update(1.2, 0.1, 0.95)
-    expect(constellation.getSwirlBoost()).toBeGreaterThan(0.5)
-
-    const lightXs = Array.from({ length: 20 }, (_, i) => -68 + (i / 19) * 136)
-    const river = buildPainterlyRiver(parent, pTex.brushStrokeTex, lightXs)
-    expect(river.mesh.name).toBe('open-horizon-ground')
-    expect(river.strokeInstanced.count).toBe(440)
-    river.triggerRipplePulse(2, -12)
-    river.setLightBoost(1.5)
-    river.update(1.5, 0.1, 0.95)
-    expect(river.uniforms.uWaveExcite.value).toBeGreaterThan(0.5)
-
-    const lanterns = buildRiverLanterns(parent, glowTex)
-    lanterns.release()
-    lanterns.update(1.5, 0.5)
-    expect(lanterns.group.children.length).toBe(24)
-
-    const wish = buildStarlightWishShower(parent, glowTex)
-    wish.trigger()
-    wish.update(1.5, 0.2)
-    expect(wish.group.children.length).toBeGreaterThan(1)
-
-    pTex.dispose()
-    glowTex.dispose()
-  })
-
   it('builds flow-field sky v2 with differential vortex orbits and tree-ring star halos', () => {
     const parent = new THREE.Group()
     const glowTex = new THREE.CanvasTexture()
@@ -202,17 +158,6 @@ describe('Phase 1 pure-3D cinema features', () => {
     halos.update(1.0, 0.05, 0.95)
     // 星1：2 圈年轮 + 星2：3 圈年轮 + 每星 1 枚核心光点
     expect(halos.group.children.length).toBe(2 + 3 + 2)
-
-    const lightXs = Array.from({ length: 20 }, (_, i) => -60 + (i / 19) * 120)
-    const river = buildPainterlyRiver(parent, pTex.brushStrokeTex, lightXs, {
-      accentBandHex: '#e8f1fb',
-      bandX: 0.58,
-      bandWidth: 5,
-      accentStrength: 0.5,
-    })
-    river.setAccentBand(1.2)
-    expect(river.uniforms.uAccentStrength.value).toBeCloseTo(1.2, 5)
-    expect(river.mesh.material).toBeInstanceOf(THREE.ShaderMaterial)
 
     haloTex.dispose()
     pTex.dispose()

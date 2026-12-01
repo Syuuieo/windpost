@@ -8,12 +8,10 @@ import {
   DioramaWorld,
   buildEncounterSnapshot,
   type DioramaCameraMode,
-  type DioramaFilter,
   type DioramaInteractEvent,
   type DioramaMood,
   type DioramaProgressSnapshot,
   type DioramaWeather,
-  type DioramaZoomPreset,
 } from '../scenes/DioramaWorld'
 import { CURATED_DIORAMA_SCENES } from '../scenes/diorama/types'
 import {
@@ -44,7 +42,6 @@ import { EchoTokenBubble } from './diorama/EchoTokenBubble'
 import { DioramaFloatingHarp } from './diorama/DioramaFloatingHarp'
 import { DioramaImmersiveChrome } from './diorama/DioramaImmersiveChrome'
 import { DioramaSceneHud } from './diorama/DioramaSceneHud'
-import { DioramaLegacyChrome } from './diorama/DioramaLegacyChrome'
 
 interface DioramaExperienceProps {
   muted: boolean
@@ -81,7 +78,6 @@ export function DioramaExperience({
   relay,
   onRecordCity,
   onSendToPost,
-  onGoPrologue,
   sound,
   initialSceneId = null,
   diveNonce,
@@ -95,7 +91,6 @@ export function DioramaExperience({
   onExitWorld,
 }: DioramaExperienceProps) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const sceneSwitcherRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<DioramaWorld | null>(null)
   const spatialAudioRef = useRef<SpatialSceneAudio | null>(null)
   const [mixer] = useState(() => new AmbientMixer())
@@ -109,22 +104,17 @@ export function DioramaExperience({
   const [riding, setRiding] = useState(false)
   const [rideAvailable, setRideAvailable] = useState(false)
   const [vantageLabel, setVantageLabel] = useState<string | null>(null)
-  const [autoOrbit, setAutoOrbit] = useState(true)
   const [walkMode, setWalkMode] = useState(true)
   const [flightMode, setFlightMode] = useState(false)
   const [worldMenuOpen, setWorldMenuOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [harpOpen, setHarpOpen] = useState(false)
   const [breathOn, setBreathOn] = useState(false)
-  const [breathLevel, setBreathLevel] = useState(0)
   const [micUnavailable, setMicUnavailable] = useState(false)
-  const [manualWindHeld, setManualWindHeld] = useState(false)
   const [localCinemaHidden, setLocalCinemaHidden] = useState(false)
   const [handledDiveNonce, setHandledDiveNonce] = useState(diveNonce ?? 0)
-  const [soundOn, setSoundOn] = useState(!albumPreview)
+  const soundOn = !albumPreview
   const [viewfinder, setViewfinder] = useState(false)
-  const [zoomPreset, setZoomPreset] = useState<DioramaZoomPreset>('standard')
-  const [filmFilter, setFilmFilter] = useState<DioramaFilter>('none')
   const [shutterFlash, setShutterFlash] = useState(false)
   const [contextLost, setContextLost] = useState(false)
   const [echoLayer, setEchoLayer] = useState<{ sceneId: DioramaSceneId | null; tokens: EchoTokenPayload[] }>({
@@ -137,14 +127,10 @@ export function DioramaExperience({
     buildEncounterSnapshot(initialSceneId ?? 'agra', new Set()),
   )
   const [flowPaused, setFlowPaused] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 640 : true,
-  )
   const [coarsePointer] = useState(isCoarsePointer)
   const [stamps, setStamps] = useState<DioramaSceneId[]>(() => loadDioramaStamps())
   const [toast, setToast] = useState<string | null>(null)
   const toastTimerRef = useRef<number | null>(null)
-  const guideAutoHideRef = useRef<number | null>(null)
   const breathRef = useRef<BreathDetector | null>(null)
   const manualWindTimerRef = useRef<number | null>(null)
   const lastGustChimeRef = useRef(0)
@@ -209,14 +195,6 @@ export function DioramaExperience({
 
   useEffect(() => {
     sceneIdRef.current = sceneId
-  }, [sceneId])
-
-  useEffect(() => {
-    const container = sceneSwitcherRef.current
-    const active = container?.querySelector<HTMLElement>('[data-scene-active="true"]')
-    if (!container || !active) return
-    const left = active.offsetLeft - container.clientWidth / 2 + active.clientWidth / 2
-    container.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }, [sceneId])
 
   useEffect(() => {
@@ -329,19 +307,14 @@ export function DioramaExperience({
       window.clearInterval(manualWindTimerRef.current)
       manualWindTimerRef.current = null
     }
-    setManualWindHeld(false)
-    setBreathLevel(0)
   }, [])
 
   const startManualWind = useCallback(() => {
     stopManualWind()
-    setManualWindHeld(true)
-    setBreathLevel(0.86)
     worldRef.current?.applyWindGust(0.88)
     triggerWindGustChime()
     manualWindTimerRef.current = window.setInterval(() => {
       const pulse = 0.76 + Math.random() * 0.22
-      setBreathLevel(pulse)
       worldRef.current?.applyWindGust(pulse)
     }, 95)
   }, [stopManualWind, triggerWindGustChime])
@@ -350,7 +323,6 @@ export function DioramaExperience({
     if (breathOn) {
       breathRef.current?.stop()
       setBreathOn(false)
-      setBreathLevel(0)
       showToast('已关闭吹气生风', 1800)
       return
     }
@@ -358,7 +330,6 @@ export function DioramaExperience({
       breathRef.current = new BreathDetector()
     }
     const res = await breathRef.current.start((strength, gust) => {
-      setBreathLevel(strength)
       worldRef.current?.applyWindGust(strength)
       if (gust) {
         triggerWindGustChime()
@@ -367,7 +338,6 @@ export function DioramaExperience({
     if (!res.ok) {
       setMicUnavailable(true)
       setBreathOn(false)
-      setBreathLevel(0)
       showToast('未检测到可用麦克风 · 已切换为「按住起风」体验', 3200)
       return
     }
@@ -416,8 +386,6 @@ export function DioramaExperience({
         if (snap.awakened) {
           const nextStamps = markDioramaStamp(snap.sceneId)
           setStamps(nextStamps)
-          if (guideAutoHideRef.current !== null) window.clearTimeout(guideAutoHideRef.current)
-          guideAutoHideRef.current = window.setTimeout(() => setGuideOpen(false), 1800)
         }
       },
       (lost) => setContextLost(lost),
@@ -445,7 +413,7 @@ export function DioramaExperience({
         onRideChange: (isRiding: boolean) => {
           setRiding(isRiding)
           if (isRiding) {
-            showToast('已登上黄浦江游轮二层船头甲板 · 拖拽 360° 环顾 · WASD 下船', 3000)
+            showToast('已登上游船甲板 · 拖拽 360° 环顾 · WASD 下船', 3000)
           }
         },
       },
@@ -464,7 +432,6 @@ export function DioramaExperience({
       breathRef.current?.stop()
       if (manualWindTimerRef.current !== null) window.clearInterval(manualWindTimerRef.current)
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-      if (guideAutoHideRef.current !== null) window.clearTimeout(guideAutoHideRef.current)
     }
   }, [mixer, quality, showToast])
 
@@ -492,13 +459,23 @@ export function DioramaExperience({
   useEffect(() => {
     const world = worldRef.current
     if (!world) return
-    if (loadedSceneRef.current !== sceneId) {
-      world.loadScene(sceneId, stampsRef.current.includes(sceneId))
-      loadedSceneRef.current = sceneId
+    let alive = true
+    const syncSceneCapabilities = async () => {
+      if (loadedSceneRef.current !== sceneId) {
+        loadedSceneRef.current = sceneId
+        await world.loadScene(sceneId, stampsRef.current.includes(sceneId))
+      } else {
+        await world.whenSceneReady()
+      }
+      if (!alive) return
+      setVantageLabel(world.getVantageLabel() ?? null)
+      setRideAvailable(Boolean(world.hasRideAnchor()))
     }
-    setVantageLabel(world.getVantageLabel() ?? null)
-    setRideAvailable(Boolean(world.hasRideAnchor()))
+    void syncSceneCapabilities()
     if (!albumPreview) onRecordCity?.(activeMeta.city)
+    return () => {
+      alive = false
+    }
   }, [activeMeta.city, albumPreview, onRecordCity, sceneId])
 
   useEffect(() => {
@@ -575,14 +552,6 @@ export function DioramaExperience({
     audio.setVolume(settings.masterVolume * settings.ambienceVolume)
     audio.setPaused(flowPaused)
   }, [flowPaused, muted, settings.ambienceVolume, settings.masterVolume, soundOn])
-
-  useEffect(() => {
-    worldRef.current?.setAutoOrbit(autoOrbit)
-  }, [autoOrbit])
-
-  useEffect(() => {
-    worldRef.current?.setZoomPreset(zoomPreset)
-  }, [zoomPreset])
 
   useEffect(() => {
     worldRef.current?.setBloomEnabled(!flashSafe)
@@ -698,10 +667,6 @@ export function DioramaExperience({
   }
 
   const switchScene = (nextId: DioramaSceneId) => {
-    if (guideAutoHideRef.current !== null) {
-      window.clearTimeout(guideAutoHideRef.current)
-      guideAutoHideRef.current = null
-    }
     setSceneId(nextId)
     const hour = defaultHourForScene(nextId)
     setMood(moodForHour(hour))
@@ -713,27 +678,8 @@ export function DioramaExperience({
     setProgress(buildEncounterSnapshot(nextId, new Set()))
   }
 
-  const handleGuideNextGoal = () => {
-    const msg = worldRef.current?.focusNextEncounter()
-    if (msg) showToast(msg, 3400)
-  }
-
-  const handleReplayFinale = () => {
-    worldRef.current?.replayFinale()
-    if (soundOn && !muted) {
-      void mixer.ensure()
-      mixer.playInteractionSfx('celebrate')
-    }
-    showToast(`重放 · ${activeMeta.stampTitle}`, 3000)
-  }
-
-  const handleAwakenAll = () => {
-    if (soundOn && !muted) void mixer.ensure()
-    worldRef.current?.awakenAll()
-  }
-
   const takePhoto = () => {
-    const dataUrl = worldRef.current?.captureFrame(filmFilter)
+    const dataUrl = worldRef.current?.captureFrame('none')
     if (!dataUrl) {
       showToast('画面正在渲染，请稍后再按快门')
       return
@@ -843,13 +789,7 @@ export function DioramaExperience({
       {/* 全屏沉浸奇境 3D 场景 */}
       <div
         ref={hostRef}
-        className={`absolute inset-0 transition-[filter] duration-300 ${
-          filmFilter === 'warm'
-            ? '[filter:sepia(0.14)_saturate(1.12)]'
-            : filmFilter === 'cinema'
-              ? '[filter:contrast(1.06)_saturate(0.92)_hue-rotate(-6deg)]'
-              : ''
-        }`}
+        className="absolute inset-0 transition-[filter] duration-300"
       />
 
       <DioramaCameraOverlay
@@ -860,58 +800,6 @@ export function DioramaExperience({
         isCinemaHidden={isCinemaHidden}
         city={activeMeta.city}
         mood={mood}
-      />
-
-      <DioramaLegacyChrome
-        immersive={immersive}
-        isCinemaHidden={isCinemaHidden}
-        activeMeta={activeMeta}
-        sceneCount={DIORAMA_SCENES.length}
-        relay={relay}
-        onGoPrologue={onGoPrologue}
-        guideOpen={guideOpen}
-        onGuideOpenChange={setGuideOpen}
-        stampUnlocked={stampUnlockedHere}
-        progress={progress}
-        onReplayFinale={handleReplayFinale}
-        onAwakenAll={handleAwakenAll}
-        onGuideNextGoal={handleGuideNextGoal}
-        onTriggerEncounter={handleTriggerEncounter}
-        mood={mood}
-        onMoodChange={setMood}
-        autoOrbit={autoOrbit}
-        onToggleAutoOrbit={() => setAutoOrbit((value) => !value)}
-        onResetView={() => {
-          setZoomPreset('standard')
-          worldRef.current?.resetView()
-        }}
-        soundOn={soundOn}
-        onToggleSound={() => {
-          const next = !soundOn
-          setSoundOn(next)
-          mixer.setActive(next)
-          if (next && !muted) {
-            void mixer.ensure()
-            mixer.startStation(activeMeta.city)
-          } else {
-            mixer.stopStation()
-          }
-        }}
-        micUnavailable={micUnavailable}
-        breathOn={breathOn}
-        breathLevel={breathLevel}
-        onToggleBreath={() => {
-          void handleToggleBreath()
-        }}
-        manualWindHeld={manualWindHeld}
-        onStartManualWind={startManualWind}
-        onStopManualWind={stopManualWind}
-        harpOpen={harpOpen}
-        onToggleHarp={() => setHarpOpen((value) => !value)}
-        onToggleCinema={handleToggleCinema}
-        albumCount={album.length}
-        stampsCount={stamps.length}
-        onOpenAlbum={() => setAlbumOpen(true)}
       />
 
       <DioramaImmersiveChrome
@@ -989,7 +877,6 @@ export function DioramaExperience({
       )}
 
       <DioramaDock
-        immersive={immersive}
         pendingShot={Boolean(pendingShot)}
         albumOpen={albumOpen}
         isCinemaHidden={isCinemaHidden}
@@ -1002,14 +889,6 @@ export function DioramaExperience({
         riding={riding}
         rideAvailable={rideAvailable}
         flowPaused={flowPaused}
-        harpOpen={harpOpen}
-        viewfinder={viewfinder}
-        zoomPreset={zoomPreset}
-        filmFilter={filmFilter}
-        sceneId={sceneId}
-        stamps={stamps}
-        scenes={DIORAMA_SCENES}
-        sceneSwitcherRef={sceneSwitcherRef}
         handleToggleWalkMode={handleToggleWalkMode}
         handleToggleFlightMode={handleToggleFlightMode}
         takePhoto={takePhoto}
@@ -1029,10 +908,6 @@ export function DioramaExperience({
         }
         onToggleRiding={() => worldRef.current?.setRidingMode(!riding)}
         onToggleFlowPaused={() => setFlowPaused((current) => !current)}
-        onToggleViewfinder={() => setViewfinder((current) => !current)}
-        onZoomPreset={setZoomPreset}
-        onFilmFilter={setFilmFilter}
-        onSelectScene={switchScene}
       />
 
       {/* 拍照留言与纪念册总览 */}

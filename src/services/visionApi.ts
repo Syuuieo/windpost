@@ -351,7 +351,7 @@ export function listRadioSignals(sort: 'new' | 'hot' = 'new'): Promise<RadioFeed
   if (existing) return existing
 
   const promise = (async (): Promise<RadioFeed> => {
-    await ensureSeedPainter()
+    void ensureSeedPainter()
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('OFFLINE')
       const data = await requestJson<{ items?: unknown[] }>(`${API_BASE}?sort=${sort}&limit=32`, undefined, TIMEOUT_LIST)

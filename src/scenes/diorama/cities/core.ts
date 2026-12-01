@@ -7,7 +7,7 @@ import {
   enableShadows,
   makeGlowSprite,
 } from '../materials'
-import { createPainterlyTextures } from '../painterlyEngine'
+import { createPainterlyTextures } from '../../../engine/fx/painterlySky'
 import type { DioramaBuilderCtx } from '../types'
 
 function createSeededRand(seedInit: number) {

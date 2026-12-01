@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { DioramaSceneId } from '../services/albumStorage'
 import type { QualityTier } from '../services/settings'
+import { loadWorldBuilder } from '../worlds/builders'
 import { sceneManifest } from '../worlds/manifest'
 import { computeSolarProfile } from './diorama/cinemaPass'
 import {
@@ -223,6 +224,9 @@ export class DioramaWorld {
   }[] = []
   private echoNearSeen = new Map<string, number>()
   private readonly echoWorldPos = new THREE.Vector3()
+  private sceneLoadSeq = 0
+  private pendingEchoTokens: EchoTokenPayload[] | null = null
+  private activeLoadPromise: Promise<void> = Promise.resolve()
   private inputPaused = false
   private flowPaused = false
   private timeOfDay = 18.1
@@ -563,7 +567,7 @@ export class DioramaWorld {
     this.rimLight.position.set(-4, 5, -10)
     this.scene.add(this.rimLight)
 
-    this.loadScene(initialScene)
+    void this.loadScene(initialScene)
 
     dom.addEventListener('pointerdown', this.onPointerDown)
     dom.addEventListener('pointermove', this.onPointerMove)
@@ -1106,11 +1110,17 @@ export class DioramaWorld {
     }
   }
 
-  loadScene(id: DioramaSceneId, preAwakened = false) {
+  whenSceneReady(): Promise<void> {
+    return this.activeLoadPromise
+  }
+
+  loadScene(id: DioramaSceneId, preAwakened = false): Promise<void> {
+    const seq = ++this.sceneLoadSeq
     this.sceneId = id
     this.echoGroup = null
     this.echoRuntimes = []
     this.echoNearSeen.clear()
+    this.pendingEchoTokens = null
     this.renderer.toneMappingExposure = id === 'agra' ? 0.6 : 0.92
     this.interactionCount = 0
     this.interactives = []
@@ -1249,32 +1259,45 @@ export class DioramaWorld {
       },
     }
 
-    sceneManifest(id).build(ctx)
+    const task = (async () => {
+      const builder = await loadWorldBuilder(id)
+      if (this.disposed || seq !== this.sceneLoadSeq) return
 
-    const beacon = createGoalBeacon(this.textures.glowHalo, meta.accent)
-    this.worldGroup.add(beacon)
-    this.goalBeacon = beacon
+      builder(ctx)
 
-    this.applyLighting()
-    if (this.walkMode) {
-      this.targetAzimuth = 0.52
-      this.targetPolar = 0.42
-      this.targetDistance = CINEMATIC_DISTANCE
-      this.applyWalkViewFromMeta(meta, true)
-      if (this.flightMode) {
-        const flightY = clamp(Math.max(meta.walkView.pos[1] + 1.8, 3.2), FLIGHT_HEIGHT_MIN, FLIGHT_HEIGHT_MAX)
-        this.walkPos.y = flightY
-        this.walkTargetPos.y = flightY
-        this.walkFov = 62
-        this.walkTargetFov = 62
+      const beacon = createGoalBeacon(this.textures.glowHalo, meta.accent)
+      this.worldGroup.add(beacon)
+      this.goalBeacon = beacon
+
+      this.applyLighting()
+      if (this.walkMode) {
+        this.targetAzimuth = 0.52
+        this.targetPolar = 0.42
+        this.targetDistance = CINEMATIC_DISTANCE
+        this.applyWalkViewFromMeta(meta, true)
+        if (this.flightMode) {
+          const flightY = clamp(Math.max(meta.walkView.pos[1] + 1.8, 3.2), FLIGHT_HEIGHT_MIN, FLIGHT_HEIGHT_MAX)
+          this.walkPos.y = flightY
+          this.walkTargetPos.y = flightY
+          this.walkFov = 62
+          this.walkTargetFov = 62
+        }
+      } else {
+        this.resetView()
       }
-    } else {
-      this.resetView()
-    }
+
+      if (this.pendingEchoTokens) {
+        this.setEchoTokens(this.pendingEchoTokens)
+      }
+    })()
+
+    this.activeLoadPromise = task
+    return task
   }
 
   setEchoTokens(tokens: EchoTokenPayload[]) {
     this.clearEchoTokens()
+    this.pendingEchoTokens = tokens
     if (this.disposed || tokens.length === 0) return
     const meta = DIORAMA_SCENES.find((scene) => scene.id === this.sceneId) ?? DIORAMA_SCENES[0]
     const anchors = echoAnchorsFor(this.sceneId, meta.walkView.pos)
@@ -1389,6 +1412,7 @@ export class DioramaWorld {
     this.echoGroup = null
     this.echoRuntimes = []
     this.echoNearSeen.clear()
+    this.pendingEchoTokens = null
     if (!group) return
     this.worldGroup.remove(group)
     disposeSceneTree(group, { keepTextures: this.sharedTextures })

@@ -25,14 +25,9 @@ import {
 const PrologueExperience = lazy(() =>
   import('./components/PrologueExperience').then((m) => ({ default: m.PrologueExperience })),
 )
-const RadioExperience = lazy(async () => {
-  const [mod, seeds] = await Promise.all([
-    import('./components/RadioExperience'),
-    import('./data/seedRadioVisions'),
-  ])
-  await seeds.ensureSeedPainter()
-  return { default: mod.RadioExperience }
-})
+const RadioExperience = lazy(() =>
+  import('./components/RadioExperience').then((m) => ({ default: m.RadioExperience })),
+)
 const PostVisionStudio = lazy(() =>
   import('./components/PostVisionStudio').then((m) => ({ default: m.PostVisionStudio })),
 )

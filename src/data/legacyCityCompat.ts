@@ -1,5 +1,5 @@
 import type { AmbientKind } from '../types/vision'
-import { WORLD_MANIFEST, type WorldManifest } from '../worlds/manifest'
+import { WORLD_SCENES, type WorldSceneManifest } from '../worlds/scenes'
 
 export type LiveKind = 'lamp' | 'star' | 'ripple' | 'snow'
 
@@ -60,12 +60,12 @@ const LEGACY_CITY_ALIASES: Record<string, string> = {
   西藏: '拉萨',
 }
 
-function findManifest(city: string): WorldManifest | null {
+function findManifest(city: string): WorldSceneManifest | null {
   const c = city.trim()
   if (!c) return null
   return (
-    WORLD_MANIFEST.find((scene) => scene.city === c) ??
-    WORLD_MANIFEST.find((scene) => c.includes(scene.city) || scene.city.includes(c)) ??
+    WORLD_SCENES.find((scene) => scene.city === c) ??
+    WORLD_SCENES.find((scene) => c.includes(scene.city) || scene.city.includes(c)) ??
     null
   )
 }

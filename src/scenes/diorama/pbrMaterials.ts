@@ -18,7 +18,7 @@ function getSet(name: PbrSetName): CachedPbrSet | null {
   if (!loader) loader = new THREE.TextureLoader()
 
   const loadTex = (file: string, srgb: boolean) => {
-    const tex = loader!.load(`/textures/pbr/${name}/${file}.jpg`)
+    const tex = loader!.load(`/textures/pbr/${name}/${file}.webp`)
     tex.wrapS = THREE.RepeatWrapping
     tex.wrapT = THREE.RepeatWrapping
     if (srgb) tex.colorSpace = THREE.SRGBColorSpace

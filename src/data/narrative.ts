@@ -1,12 +1,9 @@
 import type {
-  BriefingItem,
-  CollectionMeta,
   DescentCaption,
   EasterEggMeta,
   IntroBeat,
   PrologueQuote,
   QuoteKey,
-  StageLookMeta,
   StepMeta,
   TruthMeta,
 } from '../types/sensor'
@@ -47,57 +44,6 @@ export const DESCENT_CAPTIONS: DescentCaption[] = [
     thresholdKm: 4400,
     layer: '液态铁镍外核 · 6,371.4 KM',
     line: '炽热铁镍核心中央，「落日六号」的琥珀信标仍在闪烁。',
-  },
-]
-
-export const BRIEFING_CARDS: BriefingItem[] = [
-  {
-    tag: '01 · 序幕设定',
-    title: '替无法返航的姑娘休一天假',
-    body: '灵感致敬刘慈欣《带上她的眼睛》：旅人「陈舟」在休假前夜收到一副特殊的神经传感眼镜，只要戴上它，草原上的光线、气味与触感都会实时传给耳机另一端的「林微」。',
-  },
-  {
-    tag: '02 · 她的谎言',
-    title: '“我只是在偏远观测站值班”',
-    body: '频段里的她爱笑、爱问路边的花和晚雨，像只是被困在远方的同事；直到星夜尽头信号穿透岩层，陈舟才真正看清她身处的坐标。',
-  },
-  {
-    tag: '03 · 交互体验',
-    title: '接通频段 · 戴上脑机 · 触摸人间',
-    body: '置身清晨草原接通林微的加密呼叫，在 8 幕日夜流转中帮她轻触野花、听湖风、接晚雨；即使读过原著也可直接跳过，或随时在序章里开启自由漫游。',
-  },
-]
-
-export const COLLECTIONS: CollectionMeta[] = [
-  {
-    id: 'flower',
-    index: '01',
-    title: '晨雾对焦',
-    short: '对焦',
-    hint: '转动对焦环，替她看清清晨第一朵逆风的野花。',
-    hudLabel: '晨光与花香已同步',
-    accent: '#f2c28b',
-    focus: 'flower',
-  },
-  {
-    id: 'wind',
-    index: '02',
-    title: '湖畔水波与风',
-    short: '湖风',
-    hint: '轻划湖面传去水声，再校准草原风频。',
-    hudLabel: '风声频段已锁定',
-    accent: '#9bd2ff',
-    focus: 'lake',
-  },
-  {
-    id: 'stars',
-    index: '03',
-    title: '专属星河',
-    short: '连星',
-    hint: '连接夜空最亮的三颗星，听她最后的真话。',
-    hudLabel: '星座已连成',
-    accent: '#c4d4ff',
-    focus: 'sky',
   },
 ]
 
@@ -182,12 +128,6 @@ export const STEPS: StepMeta[] = [
     accent: '#ff9468',
     focus: 'sky',
   },
-]
-
-export const STAGE_META: StageLookMeta[] = [
-  { stage: 0, label: '清晨微光', english: 'FIRST LIGHT', time: '06:40' },
-  { stage: 1, label: '炽热落日', english: 'GOLDEN LOW', time: '16:20' },
-  { stage: 2, label: '紫蓝暮色', english: 'DEEP FIELD', time: '22:30' },
 ]
 
 export const QUOTES: Record<QuoteKey, PrologueQuote> = {
@@ -460,10 +400,3 @@ export const EASTER_EGGS: Record<'bottle' | 'tablet' | 'meteor', EasterEggMeta> 
     accent: '#c4d4ff',
   },
 }
-
-export const INTRO_SPECS = [
-  { label: 'NEUTRINO LINK', value: 'SUNSET-06' },
-  { label: 'CABIN STATE', value: 'SEALED · 11 YRS' },
-  { label: 'DEPTH', value: 'ENCRYPTED // SEALED' },
-  { label: 'BANDWIDTH', value: '0.31 kb/s' },
-]

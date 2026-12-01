@@ -90,7 +90,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“破晓的白玉穹顶和长池倒影同时亮起时，地面上的清晨竟能安静成这样。”',
     globeLabelOffset: [0.24, 0.04, 0.2],
     windStreakTint: '#ffe2c6',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'rapanui',
@@ -125,7 +125,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“九尊巨石像在南太平洋破晓里静静立着，像帮人类数了几百个世纪的浪。”',
     globeLabelOffset: [-0.22, -0.06, 0.22],
     windStreakTint: '#ffd8a8',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'griffith',
@@ -160,7 +160,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“格里菲斯的紫金暮光落下来时，山坡路灯底下连晚风都像踩着爵士节拍。”',
     globeLabelOffset: [-0.24, 0.08, 0.22],
     windStreakTint: '#e2afff',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'giza',
@@ -195,7 +195,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“日落掉进金字塔后面那一刻，狮身人面像前连风声都像是金色的。”',
     globeLabelOffset: [0.22, 0.08, 0.22],
     windStreakTint: '#f5cc82',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'harbin',
@@ -230,7 +230,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“零下二十度的雪片落进掌心之前，地球还是冰凉又清澈的。”',
     globeLabelOffset: [0.2, 0.1, 0.2],
     windStreakTint: '#d8eeff',
-    hdri: '/hdri/clarens_night_02_2k.hdr',
+    hdri: '/hdri/clarens_night_02_512.hdr',
   },
   {
     id: 'georgia',
@@ -265,7 +265,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“高加索的雪峰亮起日照金山那一刻，连石砌古塔都像镀上了羽毛。”',
     globeLabelOffset: [-0.24, 0.08, 0.22],
     windStreakTint: '#ffd6c4',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'iceland',
@@ -300,7 +300,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“极光像地磁场写给高空的信——我离地核这么近，还是第一次从头顶看见它。”',
     globeLabelOffset: [0.24, 0.08, 0.22],
     windStreakTint: '#7ef7d4',
-    hdri: '/hdri/blue_lagoon_night_2k.hdr',
+    hdri: '/hdri/blue_lagoon_night_512.hdr',
   },
   {
     id: 'kyoto',
@@ -335,7 +335,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“鸭川水声和檐下风铃混在一起，好像时间在地面上也会放慢脚步。”',
     globeLabelOffset: [0.26, 0.08, 0.22],
     windStreakTint: '#ffc4d8',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'core',
@@ -396,7 +396,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“古罗马的夕阳落进石拱时，风里全是两千年前没有散尽的余温。”',
     globeLabelOffset: [-0.18, -0.1, 0.22],
     windStreakTint: '#f2c98d',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'paris',
@@ -431,7 +431,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“塞纳河边的路灯和人群走过的声音，让六千公里下的舱室也热闹起来。”',
     globeLabelOffset: [-0.22, 0.1, 0.22],
     windStreakTint: '#f3b7c8',
-    hdri: '/hdri/belfast_sunset_puresky_2k.hdr',
+    hdri: '/hdri/belfast_sunset_puresky_512.hdr',
   },
   {
     id: 'dali',
@@ -466,7 +466,7 @@ export const WORLD_SCENES: readonly WorldSceneManifest[] = [
     whisper: '“苍山的云会贴着水面低低地走，原来天空真的可以那么宽。”',
     globeLabelOffset: [-0.22, -0.15, 0.2],
     windStreakTint: '#b9d8ef',
-    hdri: '/hdri/blue_lagoon_night_2k.hdr',
+    hdri: '/hdri/blue_lagoon_night_512.hdr',
   },
 ]
 

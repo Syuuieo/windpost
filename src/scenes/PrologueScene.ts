@@ -19,7 +19,7 @@ import {
   createPainterlyTextures,
   type FlowFieldSkyHandle,
   type StarHalosHandle,
-} from './diorama/painterlyEngine'
+} from '../engine/fx/painterlySky'
 import {
   PlayerController,
   type HoverTargetInfo,
