@@ -23,8 +23,27 @@ class FakeDb {
       max: null,
       op: 'select',
       patch: null,
-      select() {
+      columns: null,
+      select(cols) {
+        if (typeof cols === 'string' && this.op === 'select' && this.inserted === undefined) {
+          this.columns = cols.split(',').map((c) => c.trim()).filter(Boolean)
+        }
         return this
+      },
+      project(row) {
+        if (!this.columns) return { ...row }
+        const out = {}
+        for (const col of this.columns) {
+          const jsonMatch = col.match(/^([^:]+):([a-zA-Z0-9_]+)->>([a-zA-Z0-9_]+)$/)
+          if (jsonMatch) {
+            const [, alias, src, key] = jsonMatch
+            const obj = row[src]
+            out[alias] = obj && typeof obj === 'object' && key in obj ? obj[key] : null
+          } else {
+            out[col] = row[col]
+          }
+        }
+        return out
       },
       eq(column, value) {
         this.filters.push([column, value])
@@ -79,7 +98,7 @@ class FakeDb {
           const [column, ascending] = this.orderBy
           matched = [...matched].sort((a, b) => (a[column] < b[column] ? -1 : a[column] > b[column] ? 1 : 0) * (ascending ? 1 : -1))
         }
-        return (this.max == null ? matched : matched.slice(0, this.max)).map((row) => ({ ...row }))
+        return (this.max == null ? matched : matched.slice(0, this.max)).map((row) => this.project(row))
       },
       then(resolve, reject) {
         try {
@@ -115,8 +134,8 @@ function setup(tables, adminToken = 'secret-admin-key-2026') {
   return { app, db }
 }
 
-function call(app, path, init) {
-  return app({ request: new Request(`https://site.test/functions/v1/app${path}`, init) })
+function call(app, path, init, extra = {}) {
+  return app({ request: new Request(`https://site.test/functions/v1/app${path}`, init), ...extra })
 }
 
 function deletion(app, code, token) {
@@ -410,12 +429,14 @@ describe('Admin API', () => {
   })
 
   it('toggles visibility, removes single echoes, and deletes visions as admin', async () => {
+    const echoKeepId = '22222222-2222-4222-8222-222222222221'
+    const echoDelId = '22222222-2222-4222-8222-222222222222'
     const { app, db } = setup(
       {
         visions: [visionRow({ id: 'v1', code: 'MOD234', visibility: 'public' })],
         vision_echoes: [
-          { id: 'e1', vision_id: 'v1', message: '保留这句', created_at: new Date().toISOString() },
-          { id: 'e2', vision_id: 'v1', message: '违规留言', created_at: new Date().toISOString() },
+          { id: echoKeepId, vision_id: 'v1', message: '保留这句', created_at: new Date().toISOString() },
+          { id: echoDelId, vision_id: 'v1', message: '违规留言', created_at: new Date().toISOString() },
         ],
       },
       ADMIN,
@@ -429,12 +450,19 @@ describe('Admin API', () => {
     expect(patchRes.status).toBe(200)
     expect(db.tables.visions[0].visibility).toBe('private')
 
-    const delEchoRes = await call(app, '/api/admin/echoes/e2', {
+    await expect(
+      call(app, '/api/admin/echoes/not-a-uuid', {
+        method: 'DELETE',
+        headers: { 'x-admin-token': ADMIN },
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_input', status: 400 })
+
+    const delEchoRes = await call(app, `/api/admin/echoes/${echoDelId}`, {
       method: 'DELETE',
       headers: { 'x-admin-token': ADMIN },
     })
     expect(delEchoRes.status).toBe(200)
-    expect(db.tables.vision_echoes.map((e) => e.id)).toEqual(['e1'])
+    expect(db.tables.vision_echoes.map((e) => e.id)).toEqual([echoKeepId])
 
     const delVisionRes = await call(app, '/api/admin/visions/MOD234', {
       method: 'DELETE',
@@ -443,5 +471,148 @@ describe('Admin API', () => {
     expect(delVisionRes.status).toBe(200)
     expect(db.tables.visions).toHaveLength(0)
     expect(db.tables.vision_echoes).toHaveLength(0)
+  })
+})
+
+describe('Phase 6 security hardening', () => {
+  const packet = {
+    title: '测试风景',
+    sender: '我',
+    city: '南京',
+    image: IMAGE,
+    particles: 'none',
+    ambience: 'none',
+    tempC: 12,
+    windLevel: 1,
+    scentTag: '',
+    focus: [],
+  }
+
+  it('stores sha256-hashed owner_token and allows DELETE for both hashed and legacy plaintext tokens', async () => {
+    const { app, db } = setup({
+      visions: [visionRow({ code: 'LEG234', owner_token: VALID_TOKEN })],
+    })
+    const created = await call(app, '/api/visions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'APPLICATION/JSON; charset=utf-8' },
+      body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'public' }),
+    })
+    expect(created.status).toBe(201)
+    expect(created.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    const { code, ownerToken } = await created.json()
+
+    const storedRow = db.tables.visions.find((r) => r.code === code)
+    expect(storedRow.owner_token).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(storedRow.owner_token).not.toContain(ownerToken)
+
+    const delNew = await deletion(app, code, ownerToken)
+    expect(delNew.status).toBe(200)
+
+    const delLegacy = await deletion(app, 'LEG234', VALID_TOKEN)
+    expect(delLegacy.status).toBe(200)
+  })
+
+  it('rejects invalid visibility, invalid base64 image, and disallowed audio mime', async () => {
+    const { app } = setup()
+    await expect(
+      call(app, '/api/visions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'unlisted' }),
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_input', status: 400 })
+
+    await expect(
+      call(app, '/api/visions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          packet: { ...packet, image: 'data:image/png;base64,not*valid*base64*payload' },
+          thumbnail: IMAGE,
+          visibility: 'public',
+        }),
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_input', status: 400 })
+
+    const created = await call(app, '/api/visions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        packet: { ...packet, voice: 'data:audio/x-executable;base64,' + 'A'.repeat(40) },
+        thumbnail: IMAGE,
+        visibility: 'public',
+      }),
+    })
+    expect(created.status).toBe(201)
+    const { code } = await created.json()
+    const read = await (await call(app, `/api/visions/${code}`, { method: 'GET' })).json()
+    expect(read.packet.voice).toBeNull()
+  })
+
+  it('prefers trusted remoteIp over spoofed x-forwarded-for and fails closed without ip', async () => {
+    const { app } = setup()
+    for (let i = 0; i < 8; i += 1) {
+      const res = await call(
+        app,
+        '/api/visions',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-forwarded-for': `198.51.100.${i + 1}` },
+          body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+        },
+        { remoteIp: '203.0.113.55' },
+      )
+      expect(res.status).toBe(201)
+    }
+    await expect(
+      call(
+        app,
+        '/api/visions',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.99' },
+          body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+        },
+        { remoteIp: '203.0.113.55' },
+      ),
+    ).rejects.toMatchObject({ code: 'rate_limited', status: 429 })
+
+    // Missing IP headers still rate-limit under __anonymous__
+    for (let i = 0; i < 8; i += 1) {
+      const res = await call(app, '/api/visions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+      })
+      expect(res.status).toBe(201)
+    }
+    await expect(
+      call(app, '/api/visions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ packet, thumbnail: IMAGE, visibility: 'private' }),
+      }),
+    ).rejects.toMatchObject({ code: 'rate_limited', status: 429 })
+  })
+
+  it('rate limits DELETE /api/visions/:code and GET /api/visions', async () => {
+    const { app } = setup()
+    for (let i = 0; i < 8; i += 1) {
+      const res = await deletion(app, 'ABC234', VALID_TOKEN)
+      expect(res.status).toBe(200)
+    }
+    await expect(deletion(app, 'ABC234', VALID_TOKEN)).rejects.toMatchObject({
+      code: 'rate_limited',
+      status: 429,
+    })
+
+    for (let i = 0; i < 120; i += 1) {
+      const res = await call(app, '/api/visions', { method: 'GET' })
+      expect(res.status).toBe(200)
+    }
+    await expect(call(app, '/api/visions', { method: 'GET' })).rejects.toMatchObject({
+      code: 'rate_limited',
+      status: 429,
+    })
   })
 })

@@ -23,15 +23,30 @@ const CLIENT_ADMIN_LIMIT = 20
 const HEARTBEAT_ECHO_WINDOW_MS = 60 * 1000
 const HEARTBEAT_ECHO_BURST_LIMIT = 12
 const ADMIN_FETCH_LIMIT = 200
+const BUCKET_CAPACITY = 4096
+const BUCKET_EVICT_COUNT = 410
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const IMAGE_DATA_RE = /^data:image\/(?:webp|jpeg|png);base64,([A-Za-z0-9+/]+=*)$/i
+const VOICE_DATA_RE = /^data:audio\/(?:webm|ogg|mp4|mpeg|wav|aac)(?:;codecs=[a-z0-9., -]+)?;base64,([A-Za-z0-9+/]+=*)$/i
 const encoder = new TextEncoder()
 
-function timingSafeEqual(a, b) {
+async function sha256Bytes(value) {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value))
+  return new Uint8Array(digest)
+}
+
+async function sha256Hex(value) {
+  const bytes = await sha256Bytes(value)
+  let hex = ''
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, '0')
+  return hex
+}
+
+async function timingSafeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length === 0 || b.length === 0) {
     return false
   }
-  const left = encoder.encode(a)
-  const right = encoder.encode(b)
-  if (left.length !== right.length) return false
+  const [left, right] = await Promise.all([sha256Bytes(a), sha256Bytes(b)])
   let diff = 0
   for (let i = 0; i < left.length; i += 1) {
     diff |= left[i] ^ right[i]
@@ -39,7 +54,14 @@ function timingSafeEqual(a, b) {
   return diff === 0
 }
 
-const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+const json = (body, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const text = (value, max, required = false) => typeof value === 'string'
@@ -48,17 +70,19 @@ const text = (value, max, required = false) => typeof value === 'string'
   && !value.includes('\0')
 
 function imageData(value, max) {
-  return typeof value === 'string'
-    && value.length > 32
-    && value.length <= max
-    && /^data:image\/(?:webp|jpeg|png);base64,/i.test(value)
+  if (typeof value !== 'string' || value.length > max) return false
+  const match = value.match(IMAGE_DATA_RE)
+  if (!match) return false
+  const payload = match[1]
+  return payload.length >= 16 && payload.length % 4 !== 1
 }
 
 function voiceData(value, max) {
-  return typeof value === 'string'
-    && value.length > 32
-    && value.length <= max
-    && /^data:audio\/[a-z0-9.+-]+(?:;[^,]*)?;base64,/i.test(value)
+  if (typeof value !== 'string' || value.length > max) return false
+  const match = value.match(VOICE_DATA_RE)
+  if (!match) return false
+  const payload = match[1]
+  return payload.length >= 16 && payload.length % 4 !== 1
 }
 
 function makeCode(length = PUBLIC_CODE_LENGTH) {
@@ -163,46 +187,54 @@ export function application({ db, BackendError, adminToken = '' }) {
 
   const clientBuckets = new Map()
 
-  function clientKey(request, scope) {
+  function clientKey(request, remoteIp, scope) {
+    const trusted = typeof remoteIp === 'string' ? remoteIp.trim() : ''
     const direct =
       (request.headers.get('cf-connecting-ip') ?? request.headers.get('x-real-ip') ?? '').trim()
     const forwardedParts = (request.headers.get('x-forwarded-for') ?? '')
       .split(',')
       .map((part) => part.trim())
       .filter(Boolean)
-    const ip = direct || forwardedParts[forwardedParts.length - 1] || ''
-    return ip ? `${scope}:${ip}` : null
+    const ip = trusted || direct || forwardedParts[forwardedParts.length - 1] || '__anonymous__'
+    return `${scope}:${ip}`
   }
 
-  function assertClientLimit(request, scope, limit, windowMs) {
-    const key = clientKey(request, scope)
-    if (!key) return
+  function assertClientLimit(request, remoteIp, scope, limit, windowMs) {
+    const key = clientKey(request, remoteIp, scope)
     const now = Date.now()
     const current = clientBuckets.get(key)
     if (!current || current.resetAt <= now) {
+      if (clientBuckets.size >= BUCKET_CAPACITY) {
+        for (const [bucketKey, bucket] of clientBuckets) {
+          if (bucket.resetAt <= now) clientBuckets.delete(bucketKey)
+        }
+        if (clientBuckets.size >= BUCKET_CAPACITY) {
+          let evicted = 0
+          for (const bucketKey of clientBuckets.keys()) {
+            clientBuckets.delete(bucketKey)
+            evicted += 1
+            if (evicted >= BUCKET_EVICT_COUNT) break
+          }
+        }
+      }
       clientBuckets.set(key, { count: 1, resetAt: now + windowMs })
       return
     }
     if (current.count >= limit) fail('rate_limited', 429)
     current.count += 1
-    if (clientBuckets.size > 4096) {
-      for (const [bucketKey, bucket] of clientBuckets) {
-        if (bucket.resetAt <= now) clientBuckets.delete(bucketKey)
-      }
-      if (clientBuckets.size > 4096) clientBuckets.clear()
-    }
   }
 
-  function assertAdmin(request) {
-    assertClientLimit(request, 'admin', CLIENT_ADMIN_LIMIT, CLIENT_ADMIN_WINDOW_MS)
+  async function assertAdmin(request, remoteIp) {
+    assertClientLimit(request, remoteIp, 'admin', CLIENT_ADMIN_LIMIT, CLIENT_ADMIN_WINDOW_MS)
     const expected = typeof adminToken === 'string' ? adminToken.trim() : ''
     if (expected.length < 8) fail('admin_unconfigured', 503)
     const provided = (request.headers.get('x-admin-token') ?? '').trim()
-    if (!timingSafeEqual(provided, expected)) fail('unauthorized', 401)
+    if (!(await timingSafeEqual(provided, expected))) fail('unauthorized', 401)
   }
 
   async function input(request) {
-    if (!request.headers.get('content-type')?.startsWith('application/json')) fail('invalid_input', 400)
+    const contentType = (request.headers.get('content-type') ?? '').toLowerCase().trim()
+    if (!contentType.startsWith('application/json')) fail('invalid_input', 400)
     const reader = request.body?.getReader()
     if (!reader) fail('invalid_input', 400)
     let size = 0
@@ -266,6 +298,9 @@ export function application({ db, BackendError, adminToken = '' }) {
 
   async function createVision(body) {
     if (!isRecord(body)) fail('invalid_input', 400)
+    if (body.visibility !== undefined && body.visibility !== 'public' && body.visibility !== 'private') {
+      fail('invalid_input', 400)
+    }
     const packet = cleanPacket(body.packet)
     if (!packet) fail('invalid_input', 400)
     const visibility = body.visibility === 'private' ? 'private' : 'public'
@@ -280,6 +315,7 @@ export function application({ db, BackendError, adminToken = '' }) {
       fail('invalid_input', 400)
     }
     const ownerToken = makeOwnerToken()
+    const ownerTokenHash = `sha256:${await sha256Hex(ownerToken)}`
     const record = {
       title: packet.title,
       sender: packet.sender,
@@ -295,7 +331,7 @@ export function application({ db, BackendError, adminToken = '' }) {
       hearts: 0,
       created_at: new Date().toISOString(),
       packet,
-      owner_token: ownerToken,
+      owner_token: ownerTokenHash,
     }
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const code = makeCode(visibility === 'private' ? PRIVATE_CODE_LENGTH : PUBLIC_CODE_LENGTH)
@@ -309,6 +345,7 @@ export function application({ db, BackendError, adminToken = '' }) {
 
   return async (ctx) => {
     const request = ctx.request
+    const remoteIp = typeof ctx.remoteIp === 'string' ? ctx.remoteIp : ''
     const pathname = new URL(request.url).pathname
     const match = pathname.match(/^\/(?:functions\/v1\/)?(?:app|app-d[0-9a-f]{32})(\/.*)?$/)
     if (!match) fail('not_found', 404)
@@ -319,15 +356,19 @@ export function application({ db, BackendError, adminToken = '' }) {
     }
 
     if (path === '/api/admin/overview' && request.method === 'GET') {
-      assertAdmin(request)
+      await assertAdmin(request, remoteIp)
       const url = new URL(request.url)
       const visibilityParam = url.searchParams.get('visibility')
       const visibilityFilter =
         visibilityParam === 'public' || visibilityParam === 'private' ? visibilityParam : 'all'
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      const rawLimit = Number(url.searchParams.get('limit'))
+      const rawOffset = Number(url.searchParams.get('offset'))
+      const pageLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 50
+      const pageOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0
 
       const visionRows = rows(await db.from('visions')
-        .select('id,code,title,sender,city,thumbnail,particles,ambience,has_voice,temp_c,wind_level,scent_tag,visibility,hearts,created_at,packet')
+        .select('id,code,title,sender,city,thumbnail,particles,ambience,has_voice,temp_c,wind_level,scent_tag,visibility,hearts,created_at,letter:packet->>letter,weather:packet->>weather,sticker:packet->>sticker,stamp_id:packet->>stampId')
         .order('created_at', { ascending: false })
         .limit(ADMIN_FETCH_LIMIT)) ?? []
 
@@ -365,7 +406,7 @@ export function application({ db, BackendError, adminToken = '' }) {
         const publishedAt = Date.parse(row.created_at)
         if (Number.isFinite(publishedAt) && publishedAt >= cutoff24h) recent24h += 1
 
-        const pkt = isRecord(row.packet) ? row.packet : {}
+        const pkt = isRecord(row.packet) ? row.packet : null
         return {
           id: row.id,
           code: row.code,
@@ -382,10 +423,10 @@ export function application({ db, BackendError, adminToken = '' }) {
           hearts: Number(row.hearts) || 0,
           visibility: vis,
           publishedAt,
-          letter: typeof pkt.letter === 'string' ? pkt.letter : '',
-          weather: typeof pkt.weather === 'string' ? pkt.weather : '',
-          sticker: typeof pkt.sticker === 'string' ? pkt.sticker : '',
-          stampId: typeof pkt.stampId === 'string' ? pkt.stampId : '',
+          letter: typeof row.letter === 'string' ? row.letter : (typeof pkt?.letter === 'string' ? pkt.letter : ''),
+          weather: typeof row.weather === 'string' ? row.weather : (typeof pkt?.weather === 'string' ? pkt.weather : ''),
+          sticker: typeof row.sticker === 'string' ? row.sticker : (typeof pkt?.sticker === 'string' ? pkt.sticker : ''),
+          stampId: typeof row.stamp_id === 'string' ? row.stamp_id : (typeof pkt?.stampId === 'string' ? pkt.stampId : ''),
           echoes: echoesByVision.get(row.id) ?? [],
         }
       })
@@ -402,6 +443,7 @@ export function application({ db, BackendError, adminToken = '' }) {
           item.letter.toLowerCase().includes(q)
         )
       })
+      const pageVisions = filteredVisions.slice(pageOffset, pageOffset + pageLimit)
 
       const recentEchoes = echoRows
         .map((row) => {
@@ -438,7 +480,13 @@ export function application({ db, BackendError, adminToken = '' }) {
           voiceVisions,
           recent24h,
         },
-        visions: filteredVisions,
+        visions: pageVisions,
+        pagination: {
+          limit: pageLimit,
+          offset: pageOffset,
+          total: filteredVisions.length,
+          hasMore: pageOffset + pageVisions.length < filteredVisions.length,
+        },
         recentEchoes,
       })
     }
@@ -447,7 +495,7 @@ export function application({ db, BackendError, adminToken = '' }) {
     if (adminVision && /^[A-Z2-9]{6,24}$/.test(adminVision[1].toUpperCase())) {
       const code = adminVision[1].toUpperCase()
       if (request.method === 'PATCH') {
-        assertAdmin(request)
+        await assertAdmin(request, remoteIp)
         const body = await input(request)
         if (!isRecord(body) || (body.visibility !== 'public' && body.visibility !== 'private')) {
           fail('invalid_input', 400)
@@ -461,7 +509,7 @@ export function application({ db, BackendError, adminToken = '' }) {
         return json({ code, visibility: body.visibility })
       }
       if (request.method === 'DELETE') {
-        assertAdmin(request)
+        await assertAdmin(request, remoteIp)
         const vision = await findVision(code)
         if (!vision) return json({ deleted: true, code })
         rows(await db.from('vision_echoes').delete().eq('vision_id', vision.id).select('id'))
@@ -473,19 +521,20 @@ export function application({ db, BackendError, adminToken = '' }) {
 
     const adminEcho = path.match(/^\/api\/admin\/echoes\/([^/]+)$/)
     if (adminEcho && request.method === 'DELETE') {
-      assertAdmin(request)
+      await assertAdmin(request, remoteIp)
       let id = ''
       try {
         id = decodeURIComponent(adminEcho[1]).trim()
       } catch {
         fail('invalid_input', 400)
       }
-      if (!id || id.length > 64 || id.includes('\0')) fail('invalid_input', 400)
+      if (!UUID_RE.test(id)) fail('invalid_input', 400)
       rows(await db.from('vision_echoes').delete().eq('id', id).select('id'))
       return json({ deleted: true, id })
     }
 
     if (path === '/api/visions' && request.method === 'GET') {
+      assertClientLimit(request, remoteIp, 'list', CLIENT_READ_LIMIT, CLIENT_READ_WINDOW_MS)
       const url = new URL(request.url)
       const sort = url.searchParams.get('sort') === 'hot' ? 'hot' : 'new'
       const limit = Math.min(48, Math.max(1, Number(url.searchParams.get('limit')) || 32))
@@ -500,17 +549,24 @@ export function application({ db, BackendError, adminToken = '' }) {
     }
 
     if (path === '/api/visions' && request.method === 'POST') {
-      assertClientLimit(request, 'write', CLIENT_WRITE_LIMIT, CLIENT_WRITE_WINDOW_MS)
+      assertClientLimit(request, remoteIp, 'write', CLIENT_WRITE_LIMIT, CLIENT_WRITE_WINDOW_MS)
       const result = await createVision(await input(request))
       return json(result, 201)
     }
 
     const heartbeat = path.match(/^\/api\/visions\/([A-Za-z0-9]{6,24})\/heartbeat$/)
     if (heartbeat && request.method === 'POST' && /^[A-Z2-9]{6,24}$/.test(heartbeat[1].toUpperCase())) {
-      assertClientLimit(request, 'heartbeat', CLIENT_HEARTBEAT_LIMIT, CLIENT_HEARTBEAT_WINDOW_MS)
+      assertClientLimit(request, remoteIp, 'heartbeat', CLIENT_HEARTBEAT_LIMIT, CLIENT_HEARTBEAT_WINDOW_MS)
       const body = await input(request)
       const message = body?.message == null ? '' : body.message
-      if (message !== '' && (typeof message !== 'string' || !message.trim() || message.trim().length > 120)) {
+      if (
+        message !== '' &&
+        (typeof message !== 'string' ||
+          message.includes('\0') ||
+          message.length > 160 ||
+          !message.trim() ||
+          message.trim().length > 120)
+      ) {
         fail('invalid_input', 400)
       }
       const code = heartbeat[1].toUpperCase()
@@ -544,10 +600,10 @@ export function application({ db, BackendError, adminToken = '' }) {
         hearts = again.hearts
       }
       if (!written) fail('write_conflict', 409)
-      if (message.trim()) {
+      if (trimmedMsg) {
         rows(await db.from('vision_echoes').insert({
           vision_id: vision.id,
-          message: message.trim(),
+          message: trimmedMsg,
           created_at: new Date().toISOString(),
         }))
       }
@@ -559,11 +615,16 @@ export function application({ db, BackendError, adminToken = '' }) {
       const code = signal[1].toUpperCase()
 
       if (request.method === 'DELETE') {
+        assertClientLimit(request, remoteIp, 'delete', CLIENT_WRITE_LIMIT, CLIENT_WRITE_WINDOW_MS)
         const token = request.headers.get('x-owner-token') ?? ''
         if (!/^[0-9a-f]{48}$/.test(token)) fail('invalid_input', 400)
         const vision = await findVision(code)
         if (!vision) return json({ deleted: true, code })
-        if (!vision.owner_token || vision.owner_token !== token) fail('forbidden', 403)
+        const stored = typeof vision.owner_token === 'string' ? vision.owner_token : ''
+        const ok = stored.startsWith('sha256:')
+          ? await timingSafeEqual(`sha256:${await sha256Hex(token)}`, stored)
+          : await timingSafeEqual(token, stored)
+        if (!ok) fail('forbidden', 403)
         rows(await db.from('vision_echoes').delete().eq('vision_id', vision.id).select('id'))
         const removed = rows(await db.from('visions').delete().eq('id', vision.id).select('id'))
         if (!removed?.length) fail('write_conflict', 409)
@@ -571,7 +632,7 @@ export function application({ db, BackendError, adminToken = '' }) {
       }
 
       if (request.method === 'GET') {
-        assertClientLimit(request, 'signal', CLIENT_READ_LIMIT, CLIENT_READ_WINDOW_MS)
+        assertClientLimit(request, remoteIp, 'signal', CLIENT_READ_LIMIT, CLIENT_READ_WINDOW_MS)
         const vision = await findVision(code)
         if (!vision) fail('not_found', 404)
         return json({
