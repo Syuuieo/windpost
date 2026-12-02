@@ -6,16 +6,18 @@ import {
   buildContinuousRailing,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
 import {
+  createMughalParterreBed,
+  createRiverbankMughalPavilion,
   createSandstonePavilion,
   createTajMausoleum,
   createTajPalette,
   createYamunaSkiff,
 } from './agraAssets'
-import { createParisianBench } from './parisAssets'
-import { createRomanCypress } from './romeAssets'
+import { createLayeredCypress, createRegionalSeating } from './foliageKit'
 
 /**
  * 阿格拉 · 泰姬陵（1:1 原生米制建筑重造）：
@@ -54,20 +56,60 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
   openGround.receiveShadow = true
   g.add(openGround)
 
-  // South Charbagh foreground terrace (z = 8..26)
-  const southTerrace = new THREE.Mesh(new THREE.BoxGeometry(68, 1.35, 18), palette.sandstone)
+  // South Charbagh foreground terrace (z = 10.95..26.55) cleanly meeting south marble pool curb
+  const terraceSandstoneMat = applyPbrSet(
+    createMat('#9e4c3a', {
+      roughness: 0.82,
+      map: ctx.textures.brickTex,
+      bumpMap: ctx.textures.brickBump,
+      bumpScale: 0.04,
+    }),
+    'cobble',
+    14,
+    4,
+    { useDiffuse: false, normalScale: 0.42 },
+  )
+  const southTerrace = new THREE.Mesh(new THREE.BoxGeometry(68, 1.35, 15.6), terraceSandstoneMat)
   southTerrace.name = 'agra-charbagh-south-terrace'
   southTerrace.userData.foregroundDeck = true
-  southTerrace.position.set(0, PROMENADE_Y - 0.675, 17)
+  southTerrace.position.set(0, PROMENADE_Y - 0.675, 18.75)
   southTerrace.receiveShadow = true
   g.add(southTerrace)
 
-  // Symmetric sandstone promenade paths flanking the central reflecting pool (z = -54..+10)
+  // Inlaid white marble Charbagh geometric terrace paving
+  const axialMarbleRunner = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.03, 15.1), palette.marbleTrim)
+  axialMarbleRunner.position.set(0, PROMENADE_Y + 0.015, 18.75)
+  axialMarbleRunner.receiveShadow = true
+  const axialMarbleCore = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.034, 14.3), palette.marble)
+  axialMarbleCore.position.set(0, PROMENADE_Y + 0.017, 18.75)
+  axialMarbleCore.receiveShadow = true
+  const medallion = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.2, 0.04, 8), palette.marbleTrim)
+  medallion.position.set(0, PROMENADE_Y + 0.02, 18.75)
+  medallion.receiveShadow = true
+  const medallionInner = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 0.044, 8), terraceSandstoneMat)
+  medallionInner.position.set(0, PROMENADE_Y + 0.022, 18.75)
+  medallionInner.receiveShadow = true
+  g.add(axialMarbleRunner, axialMarbleCore, medallion, medallionInner)
+
+  for (const bandZ of [11.35, 14.8, 22.7, 26.15]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(66.4, 0.028, 0.45), palette.marble)
+    band.position.set(0, PROMENADE_Y + 0.014, bandZ)
+    band.receiveShadow = true
+    g.add(band)
+  }
+
+  // Symmetric sandstone promenade paths flanking the central reflecting pool (z = -54..+11)
   for (const px of [-9.2, 9.2]) {
-    const walkway = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.35, 64), palette.sandstone)
-    walkway.position.set(px, PROMENADE_Y - 0.675, -22)
+    const walkway = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.35, 65), palette.sandstone)
+    walkway.position.set(px, PROMENADE_Y - 0.675, -21.5)
     walkway.receiveShadow = true
     g.add(walkway)
+    for (const edgeOff of [-3.15, 3.15]) {
+      const inlayStrip = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.028, 64.6), palette.marble)
+      inlayStrip.position.set(px + edgeOff, PROMENADE_Y + 0.014, -21.5)
+      inlayStrip.receiveShadow = true
+      g.add(inlayStrip)
+    }
   }
 
   // Cross-garden red sandstone pathways + Central Raised White-Marble Lotus Chabutra Platform
@@ -86,35 +128,31 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
     g.add(cornerFin)
   }
 
-  // Flowering Mughal garden parterre hedges & sandstone lantern bollards along Charbagh walkways
-  const hedgeMat = createMat('#2f4f2c', { roughness: 0.92, flatShading: true })
-  const roseBedMat = createMat('#b84c65', { roughness: 0.85, flatShading: true })
+  // Flowering Mughal garden parterre beds (3D rose & marigold clusters) & sandstone lantern bollards
   for (let i = 0; i < 6; i += 1) {
     const hz = 3.5 - i * 9.5
     if (Math.abs(hz - POOL_CENTER_Z) < 4.5) continue
     for (const side of [-1, 1]) {
-      const hedge = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.72, 5.4), hedgeMat)
-      hedge.position.set(side * 13.6, 0.36, hz)
-      const blooms = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.32, 4.6), roseBedMat)
-      blooms.position.set(side * 13.6, 0.78, hz)
+      const parterre = createMughalParterreBed(5.4, i * 17 + (side > 0 ? 3 : 7))
+      parterre.position.set(side * 13.6, 0, hz)
       const lampStand = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.6, 6), palette.sandstone)
       lampStand.position.set(side * 6.5, PROMENADE_Y + 0.8, hz)
       const lampCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.42, 6), palette.diyaGlow)
       lampCap.position.set(side * 6.5, PROMENADE_Y + 1.75, hz)
-      g.add(hedge, blooms, lampStand, lampCap)
+      g.add(parterre, lampStand, lampCap)
     }
   }
 
   // Low white marble coping borders along foreground terrace & reflecting pool edges
   const poolRails: CityRailSegment[] = [
-    { from: [-32, PROMENADE_Y, 8.4], to: [-12.5, PROMENADE_Y, 8.4] },
-    { from: [12.5, PROMENADE_Y, 8.4], to: [32, PROMENADE_Y, 8.4] },
+    { from: [-32, PROMENADE_Y, 11.2], to: [-12.8, PROMENADE_Y, 11.2] },
+    { from: [12.8, PROMENADE_Y, 11.2], to: [32, PROMENADE_Y, 11.2] },
   ]
   buildContinuousRailing(g, poolRails, 'stone')
 
   for (const [bx, rotY] of [[-11, Math.PI], [11, Math.PI], [-9.2, Math.PI * 0.5], [9.2, -Math.PI * 0.5]] as [number, number][]) {
-    const bench = createParisianBench()
-    bench.position.set(bx, PROMENADE_Y, Math.abs(rotY) > 2 ? 12.2 : -8)
+    const bench = createRegionalSeating('mughal')
+    bench.position.set(bx, PROMENADE_Y, Math.abs(rotY) > 2 ? 12.8 : -8)
     bench.rotation.y = rotY
     g.add(bench)
   }
@@ -228,7 +266,7 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
   for (let i = 0; i < 8; i += 1) {
     const cz = 6 - i * 8.0
     for (const side of [-1, 1]) {
-      const cyp = createRomanCypress(9.5 + (i % 3) * 0.8, i)
+      const cyp = createLayeredCypress(9.5 + (i % 3) * 0.8, i * 7 + (side > 0 ? 1 : 2))
       cyp.position.set(side * 14.5, 0, cz)
       g.add(cyp)
     }
@@ -236,27 +274,28 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
   for (const [cx, cz] of [
     [-34, 4], [34, 4], [-38, -28], [38, -28], [-44, -52], [44, -52], [-76, -86], [76, -86],
   ] as [number, number][]) {
-    const outerCyp = createRomanCypress(11.5, cx)
+    const outerCyp = createLayeredCypress(11.5, Math.abs(cx) + Math.abs(cz))
     outerCyp.position.set(cx, 0, cz)
     g.add(outerCyp)
   }
 
-  // Far Yamuna riverbank lush tree silhouettes & Agra pavilion domes (horizon-skyline, variant = 'agra')
+  // Far Yamuna riverbank lush tree silhouettes & Mughal riverfront pavilions (horizon-skyline, variant = 'agra')
   const skyline = new THREE.Group()
   skyline.name = 'horizon-skyline'
   skyline.userData.horizonVariant = 'agra'
   for (let i = -4; i <= 4; i += 1) {
     const cx = i * 38
     const cz = -224 - Math.abs(i) * 5
-    const tree = createRomanCypress(14 + (Math.abs(i) % 3) * 2, i)
+    const tree = createLayeredCypress(14 + (Math.abs(i) % 3) * 2, i + 10)
     tree.position.set(cx, 0, cz)
     skyline.add(tree)
+    const groveTree = createLayeredCypress(11 + (Math.abs(i + 1) % 3) * 1.5, i + 30)
+    groveTree.position.set(cx - 11, 0, cz + 4)
+    skyline.add(groveTree)
     if (i % 2 === 0) {
-      const domeBase = new THREE.Mesh(new THREE.BoxGeometry(12, 4.8, 10), palette.sandstone)
-      domeBase.position.set(cx + 16, 2.4, cz - 4)
-      const miniDome = new THREE.Mesh(new THREE.SphereGeometry(3.8, 14, 10), palette.marbleTrim)
-      miniDome.position.set(cx + 16, 6.2, cz - 4)
-      skyline.add(domeBase, miniDome)
+      const pavilion = createRiverbankMughalPavilion(palette, i === 0 ? 1.15 : 0.92)
+      pavilion.position.set(cx + 16, 0, cz - 4)
+      skyline.add(pavilion)
     }
   }
   g.add(skyline)
@@ -278,7 +317,7 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
     new THREE.PointsMaterial({
       color: '#ffdcb8',
       size: 0.34,
-      map: ctx.textures.glowHalo,
+      map: createSoftParticleTexture('dot'),
       transparent: true,
       opacity: 0.45,
       depthWrite: false,
@@ -375,9 +414,9 @@ export function buildAgraCity(ctx: DioramaBuilderCtx) {
     // Red sandstone base apron around plinth
     if (Math.abs(x) <= 45 && z >= -124 && z <= -51) return PROMENADE_Y + 1.15
     // Charbagh cross & pool walkways + foreground viewing terrace
-    if (Math.abs(x) <= 34 && z >= 8 && z <= 26) return PROMENADE_Y
+    if (Math.abs(x) <= 34 && z >= 10.95 && z <= 26.55) return PROMENADE_Y
     if (Math.abs(x) <= 36 && Math.abs(z - POOL_CENTER_Z) <= 3.1) return PROMENADE_Y
-    if (Math.abs(x) >= 5.6 && Math.abs(x) <= 12.6 && z >= -51 && z <= 8.5) return PROMENADE_Y
+    if (Math.abs(x) >= 5.6 && Math.abs(x) <= 12.6 && z >= -51 && z <= 11.0) return PROMENADE_Y
     return null
   })
 

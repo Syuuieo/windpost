@@ -4,17 +4,18 @@ import { applyPbrSet } from '../pbrMaterials'
 import type { DioramaBuilderCtx } from '../types'
 import {
   buildContinuousRailing,
-  buildStreetLampRow,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
-import { createParisianBench } from './parisAssets'
+import { createLayeredCypress, createRegionalSeating } from './foliageKit'
 import {
   createArchOfConstantine,
   createColosseum,
   createMetaSudansFountain,
-  createRomanCypress,
+  createRomanArchBayGeometry,
+  createRomanBronzeBrazier,
   createRomanUmbrellaPine,
   createRomePalette,
 } from './romeAssets'
@@ -30,7 +31,7 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
   g.name = 'rome-colosseum-sunset-scene'
 
   const PROMENADE_Y = 0.65
-  const WATER_Y = 0.05
+  const WATER_Y = 0.42
   const COLOSSEUM_X = 0
   const COLOSSEUM_Z = -54
   const ARCH_X = 24.5
@@ -88,13 +89,22 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
   parkHill.receiveShadow = true
   g.add(parkHill)
 
-  // Sacred Stone Promenade (Via Sacra foreground plaza + approach apron into Colosseum)
-  const piazzaFloor = new THREE.Mesh(new THREE.BoxGeometry(82, 1.35, 34), piazzaCobbleMat)
-  piazzaFloor.name = 'rome-via-sacra-plaza'
-  piazzaFloor.userData.foregroundDeck = true
-  piazzaFloor.position.set(2, PROMENADE_Y - 0.675, 4)
-  piazzaFloor.receiveShadow = true
-  g.add(piazzaFloor)
+  // Sacred Stone Promenade (Via Sacra foreground plaza split into 4 slabs framing the 24x14m reflecting pool)
+  const piazzaWest = new THREE.Mesh(new THREE.BoxGeometry(12.5, 1.35, 34), piazzaCobbleMat)
+  piazzaWest.position.set(-32.75, PROMENADE_Y - 0.675, 4)
+  piazzaWest.receiveShadow = true
+  const piazzaEast = new THREE.Mesh(new THREE.BoxGeometry(45.5, 1.35, 34), piazzaCobbleMat)
+  piazzaEast.position.set(20.25, PROMENADE_Y - 0.675, 4)
+  piazzaEast.receiveShadow = true
+  const piazzaSouth = new THREE.Mesh(new THREE.BoxGeometry(24, 1.35, 18), piazzaCobbleMat)
+  piazzaSouth.name = 'rome-via-sacra-plaza'
+  piazzaSouth.userData.foregroundDeck = true
+  piazzaSouth.position.set(-14.5, PROMENADE_Y - 0.675, 12)
+  piazzaSouth.receiveShadow = true
+  const piazzaNorth = new THREE.Mesh(new THREE.BoxGeometry(24, 1.35, 2), piazzaCobbleMat)
+  piazzaNorth.position.set(-14.5, PROMENADE_Y - 0.675, -12)
+  piazzaNorth.receiveShadow = true
+  g.add(piazzaWest, piazzaEast, piazzaSouth, piazzaNorth)
 
   const approachApron = new THREE.Mesh(new THREE.BoxGeometry(34, 1.35, 22), piazzaCobbleMat)
   approachApron.position.set(0, PROMENADE_Y - 0.675, -20)
@@ -108,22 +118,21 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
   ]
   buildContinuousRailing(g, plazaRails, 'stone')
 
-  buildStreetLampRow(
-    g,
-    ctx.textures,
-    [
-      [-26, PROMENADE_Y, 12.2],
-      [-6, PROMENADE_Y, 12.2],
-      [10, PROMENADE_Y, 12.2],
-      [26, PROMENADE_Y, 12.2],
-      [16, PROMENADE_Y, -6.5],
-      [-10, PROMENADE_Y, -16.5],
-    ],
-    'paris',
-  )
+  for (const [lx, ly, lz] of [
+    [-26, PROMENADE_Y, 12.2],
+    [-1.6, PROMENADE_Y, 3.8],
+    [10, PROMENADE_Y, 12.2],
+    [26, PROMENADE_Y, 12.2],
+    [16, PROMENADE_Y, -6.5],
+    [-10, PROMENADE_Y, -16.5],
+  ] as [number, number, number][]) {
+    const brazier = createRomanBronzeBrazier(palette, ctx.textures.glowHalo)
+    brazier.position.set(lx, ly, lz)
+    g.add(brazier)
+  }
 
   for (const [bx, rotY] of [[-4, Math.PI], [12, Math.PI], [-22, Math.PI * 0.8]] as [number, number][]) {
-    const bench = createParisianBench()
+    const bench = createRegionalSeating('roman')
     bench.position.set(bx, PROMENADE_Y, 13.8)
     bench.rotation.y = rotY
     g.add(bench)
@@ -134,15 +143,20 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
   // -------------------------------------------------------------------------
   const poolWidth = 24
   const poolDepth = 14
+  const poolFloor = new THREE.Mesh(new THREE.BoxGeometry(poolWidth + 0.4, 0.24, poolDepth + 0.4), palette.travertine)
+  poolFloor.position.set(FOUNTAIN_X, WATER_Y - 0.3, FOUNTAIN_Z)
+  poolFloor.receiveShadow = true
+  g.add(poolFloor)
+
   const poolRimMat = palette.marble
-  const northRim = new THREE.Mesh(new THREE.BoxGeometry(poolWidth + 1.4, 0.9, 0.7), poolRimMat)
-  northRim.position.set(FOUNTAIN_X, WATER_Y + 0.3, FOUNTAIN_Z - poolDepth * 0.5)
-  const southRim = new THREE.Mesh(new THREE.BoxGeometry(poolWidth + 1.4, 0.9, 0.7), poolRimMat)
-  southRim.position.set(FOUNTAIN_X, WATER_Y + 0.3, FOUNTAIN_Z + poolDepth * 0.5)
-  const westRim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, poolDepth + 0.7), poolRimMat)
-  westRim.position.set(FOUNTAIN_X - poolWidth * 0.5, WATER_Y + 0.3, FOUNTAIN_Z)
-  const eastRim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, poolDepth + 0.7), poolRimMat)
-  eastRim.position.set(FOUNTAIN_X + poolWidth * 0.5, WATER_Y + 0.3, FOUNTAIN_Z)
+  const northRim = new THREE.Mesh(new THREE.BoxGeometry(poolWidth + 1.4, 0.56, 0.7), poolRimMat)
+  northRim.position.set(FOUNTAIN_X, WATER_Y + 0.16, FOUNTAIN_Z - poolDepth * 0.5)
+  const southRim = new THREE.Mesh(new THREE.BoxGeometry(poolWidth + 1.4, 0.56, 0.7), poolRimMat)
+  southRim.position.set(FOUNTAIN_X, WATER_Y + 0.16, FOUNTAIN_Z + poolDepth * 0.5)
+  const westRim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.56, poolDepth + 0.7), poolRimMat)
+  westRim.position.set(FOUNTAIN_X - poolWidth * 0.5, WATER_Y + 0.16, FOUNTAIN_Z)
+  const eastRim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.56, poolDepth + 0.7), poolRimMat)
+  eastRim.position.set(FOUNTAIN_X + poolWidth * 0.5, WATER_Y + 0.16, FOUNTAIN_Z)
   g.add(northRim, southRim, westRim, eastRim)
 
   const poolWater = buildSceneWater(ctx, {
@@ -185,12 +199,13 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
   }
   const sprayGeo = new THREE.BufferGeometry()
   sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3))
+  const softDotTex = createSoftParticleTexture('dot')
   const fountainSpray = new THREE.Points(
     sprayGeo,
     new THREE.PointsMaterial({
       color: '#ffe8bf',
       size: 0.24,
-      map: ctx.textures.glowHalo,
+      map: softDotTex,
       transparent: true,
       opacity: 0.55,
       depthWrite: false,
@@ -250,7 +265,7 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
     [0, -104, 14.2],
   ]
   cypressCoords.forEach(([cx, cz, ch], idx) => {
-    const cyp = createRomanCypress(ch, idx)
+    const cyp = createLayeredCypress(ch, idx + 1)
     const cy = Math.max(cz > -24 ? PROMENADE_Y : 0, sampleHillY(cx, cz))
     cyp.position.set(cx, cy - 0.1, cz)
     g.add(cyp)
@@ -261,16 +276,15 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
   skyline.name = 'horizon-skyline'
   skyline.userData.horizonVariant = 'rome'
   const aqueductMat = createMat('#9e8971', { roughness: 0.9 })
-  for (let i = -5; i <= 5; i += 1) {
-    const ax = 68 + i * 7.5
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(2.2, 14.5, 2.4), aqueductMat)
-    pier.position.set(ax, 6.2, -138 + Math.abs(i) * 2.5)
-    skyline.add(pier)
-    if (i < 5) {
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(7.6, 2.4, 2.4), aqueductMat)
-      lintel.position.set(ax + 3.75, 12.6, -138 + Math.abs(i + 0.5) * 2.5)
-      skyline.add(lintel)
-    }
+  const aqueductBayGeo = createRomanArchBayGeometry(7.5, 13.5, 2.4)
+  for (let i = -5; i < 5; i += 1) {
+    const ax = 68 + (i + 0.5) * 7.5
+    const az = -138 + Math.abs(i + 0.5) * 2.5
+    const bay = new THREE.Mesh(aqueductBayGeo, aqueductMat)
+    bay.position.set(ax, -0.5, az)
+    bay.scale.x = 1.06
+    bay.rotation.y = Math.atan2(2.5 * (i >= 0 ? -1 : 1), 7.5)
+    skyline.add(bay)
   }
   for (const [tx, tz, sc, seed] of [
     [-82, -125, 1.5, 11],
@@ -383,7 +397,10 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
     const outerDist = (relX * relX) / (outerRx * outerRx) + (relZ * relZ) / (outerRz * outerRz)
     if (outerDist <= 1.02 && Math.abs(relX) <= 4.2 && relZ > 0) return PROMENADE_Y
     if (Math.abs(x) <= 17 && z >= -31 && z <= -9) return PROMENADE_Y
-    if (x >= -39 && x <= 43 && z >= -13 && z <= 21) return PROMENADE_Y
+    if (x >= -39 && x <= 43 && z >= -13 && z <= 21) {
+      const inPool = x > FOUNTAIN_X - 12 && x < FOUNTAIN_X + 12 && z > FOUNTAIN_Z - 7 && z < FOUNTAIN_Z + 7
+      if (!inPool) return PROMENADE_Y
+    }
     return null
   })
 
@@ -412,9 +429,13 @@ export function buildRomeCity(ctx: DioramaBuilderCtx) {
 
   enableShadows(g, true, true)
   poolWater.mesh.castShadow = false
+  poolFloor.castShadow = false
   openGround.castShadow = false
   parkHill.castShadow = false
-  piazzaFloor.castShadow = false
+  piazzaWest.castShadow = false
+  piazzaEast.castShadow = false
+  piazzaSouth.castShadow = false
+  piazzaNorth.castShadow = false
   approachApron.castShadow = false
   goldenDust.castShadow = false
   fountainSpray.castShadow = false

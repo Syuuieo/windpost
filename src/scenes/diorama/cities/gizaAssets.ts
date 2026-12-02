@@ -8,6 +8,7 @@ export interface GizaPalette {
   pyramidCasing: THREE.MeshStandardMaterial
   smoothCasing: THREE.MeshStandardMaterial
   sandstone: THREE.MeshStandardMaterial
+  nemes: THREE.MeshStandardMaterial
   granite: THREE.MeshStandardMaterial
   gold: THREE.MeshStandardMaterial
   lapis: THREE.MeshStandardMaterial
@@ -147,39 +148,111 @@ function createObeliskHieroglyphTexture(): THREE.Texture {
   return tex
 }
 
+/** Procedural striped Nemes headdress texture with weathered limestone & faded royal lapis stripes. */
+function createNemesStripeTexture(): THREE.Texture {
+  if (typeof document === 'undefined') return createFallbackTex(210, 182, 132)
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const rand = makeSeededRand(7421)
+    ctx.fillStyle = '#d4b888'
+    ctx.fillRect(0, 0, 256, 256)
+
+    const bandH = 16
+    for (let y = 0; y < 256; y += bandH) {
+      const isStripe = Math.floor(y / bandH) % 2 === 1
+      ctx.fillStyle = isStripe ? 'rgba(52, 74, 102, 0.42)' : 'rgba(222, 194, 142, 0.25)'
+      ctx.fillRect(0, y, 256, bandH - 1)
+      ctx.fillStyle = 'rgba(130, 96, 56, 0.14)'
+      ctx.fillRect(0, y + bandH - 2, 256, 2)
+    }
+
+    // Subtle weathered limestone grain
+    for (let i = 0; i < 600; i += 1) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(110,80,48,0.12)' : 'rgba(255,240,205,0.1)'
+      ctx.fillRect(rand() * 256, rand() * 256, 2 + rand() * 5, 2)
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.repeat.set(2, 2)
+  return tex
+}
+
 export function createGizaPalette(textures: DioramaTextures): GizaPalette {
   const masonryTex = createLimestoneMasonryTexture()
   const obeliskTex = createObeliskHieroglyphTexture()
+  const nemesTex = createNemesStripeTexture()
+
+  const withMatteFinish = (mat: THREE.MeshStandardMaterial, envIntensity = 0.34) => {
+    mat.envMapIntensity = envIntensity
+    return mat
+  }
 
   return {
     limestone: applyPbrSet(
-      createMat('#d4b686', {
-        map: masonryTex,
-        roughness: 0.9,
-        bumpMap: masonryTex,
-        bumpScale: 0.08,
-      }),
+      withMatteFinish(
+        createMat('#d4b686', {
+          map: masonryTex,
+          roughness: 0.96,
+          metalness: 0,
+        }),
+        0.34,
+      ),
       'limestone',
       2,
       2,
+      { useDiffuse: false, normalScale: 0.55 },
     ),
-    pyramidCasing: createMat('#d8ba8a', {
-      map: masonryTex,
-      roughness: 0.88,
-      bumpMap: masonryTex,
-      bumpScale: 0.09,
-    }),
-    smoothCasing: createMat('#e6d2b0', {
-      roughness: 0.48,
-      metalness: 0.03,
-      bumpMap: textures.plasterBump,
-      bumpScale: 0.015,
-    }),
+    pyramidCasing: withMatteFinish(
+      createMat('#d8ba8a', {
+        map: masonryTex,
+        roughness: 0.94,
+        metalness: 0,
+        bumpMap: masonryTex,
+        bumpScale: 0.09,
+      }),
+      0.35,
+    ),
+    smoothCasing: withMatteFinish(
+      createMat('#e6d2b0', {
+        roughness: 0.72,
+        metalness: 0.01,
+        bumpMap: textures.plasterBump,
+        bumpScale: 0.015,
+      }),
+      0.45,
+    ),
     sandstone: applyPbrSet(
-      createMat('#d4aa70', { roughness: 0.9, bumpMap: textures.darkStoneTex, bumpScale: 0.04 }),
+      withMatteFinish(
+        createMat('#d4aa70', {
+          roughness: 0.96,
+          metalness: 0,
+        }),
+        0.32,
+      ),
       'limestone',
       3,
       3,
+      { normalScale: 0.48 },
+    ),
+    nemes: applyPbrSet(
+      withMatteFinish(
+        createMat('#d8be8e', {
+          map: nemesTex,
+          roughness: 0.92,
+          metalness: 0,
+        }),
+        0.36,
+      ),
+      'limestone',
+      1,
+      1,
+      { useDiffuse: false, normalScale: 0.38 },
     ),
     granite: createMat('#b3846a', {
       map: obeliskTex,
@@ -276,112 +349,368 @@ export function createSteppedPyramid(
   return { pyramid: pyr, halo }
 }
 
+function createRoundedRectShape(width: number, depth: number, radius: number): THREE.Shape {
+  const hw = width * 0.5
+  const hd = depth * 0.5
+  const r = Math.min(radius, hw * 0.45, hd * 0.45)
+  const s = new THREE.Shape()
+  s.moveTo(-hw + r, -hd)
+  s.lineTo(hw - r, -hd)
+  s.quadraticCurveTo(hw, -hd, hw, -hd + r)
+  s.lineTo(hw, hd - r)
+  s.quadraticCurveTo(hw, hd, hw - r, hd)
+  s.lineTo(-hw + r, hd)
+  s.quadraticCurveTo(-hw, hd, -hw, hd - r)
+  s.lineTo(-hw, -hd + r)
+  s.quadraticCurveTo(-hw, -hd, -hw + r, -hd)
+  return s
+}
+
+function createArchSteleGeometry(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
+  const hw = width * 0.5
+  const springY = Math.max(0.2, height - hw)
+  const shape = new THREE.Shape()
+  shape.moveTo(-hw, 0)
+  shape.lineTo(hw, 0)
+  shape.lineTo(hw, springY)
+  shape.absarc(0, springY, hw, 0, Math.PI, false)
+  shape.lineTo(-hw, 0)
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+    curveSegments: 14,
+  })
+  geo.translate(0, 0, -depth * 0.5)
+  return geo
+}
+
+function createNemesWingGeometry(side: number): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape()
+  shape.moveTo(0, 1.55)
+  shape.quadraticCurveTo(side * 1.45, 1.4, side * 2.05, 0.2)
+  shape.quadraticCurveTo(side * 1.9, -0.75, side * 1.25, -1.35)
+  shape.lineTo(side * 0.45, -1.05)
+  shape.quadraticCurveTo(side * 0.65, 0.25, 0, 1.55)
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.42,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+  })
+  geo.translate(0, 0, -0.21)
+  return geo
+}
+
+function createNemesLappetGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape()
+  shape.moveTo(-0.46, 0.95)
+  shape.lineTo(0.46, 0.95)
+  shape.lineTo(0.32, -1.25)
+  shape.quadraticCurveTo(0, -1.48, -0.32, -1.25)
+  shape.closePath()
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.36,
+    bevelEnabled: true,
+    bevelThickness: 0.07,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+  })
+  geo.translate(0, 0, -0.18)
+  return geo
+}
+
 /**
  * 1:1 狮身人面像（斯芬克斯）
- * Sculpted crouching lion body with folded haunches, curled tail, outstretched paws,
- * flared Nemes headdress, weathered Pharaoh face, Dream Stele, and Horus fire brazier.
+ * Sculpted crouching lion ribcage & haunches, curled tail, outstretched paws with fanned toes,
+ * carved round-topped Dream Stele, Horus brazier, flared striped Nemes headdress with royal uraeus,
+ * and weathered royal Pharaoh profile.
  */
 export function createGreatSphinx(palette: GizaPalette, glowTex: THREE.Texture) {
   const sphinx = new THREE.Group()
   sphinx.name = 'giza-great-sphinx'
 
-  // Weathered bedrock limestone sanctuary platform
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.3, 25.5), palette.sandstone)
-  bed.position.y = 0.65
-  sphinx.add(bed)
+  // 1. Stepped weathered bedrock sanctuary platform & carved limestone plinth
+  const bedGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(10.8, 25.4, 1.1), {
+    depth: 0.82,
+    bevelEnabled: true,
+    bevelThickness: 0.16,
+    bevelSize: 0.18,
+    bevelSegments: 2,
+  })
+  bedGeo.rotateX(-Math.PI / 2)
+  const bed = new THREE.Mesh(bedGeo, palette.sandstone)
+  bed.position.y = 0.16
 
-  // Sculpted lion ribcage & arched spine
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(5.8, 4.6, 8.2), palette.limestone)
-  chest.position.set(0, 3.55, 0.2)
-  const midBack = new THREE.Mesh(new THREE.BoxGeometry(5.2, 4.0, 6.8), palette.limestone)
-  midBack.position.set(0, 3.25, -5.2)
+  const plinthGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(8.4, 22.8, 0.85), {
+    depth: 0.36,
+    bevelEnabled: true,
+    bevelThickness: 0.07,
+    bevelSize: 0.08,
+    bevelSegments: 2,
+  })
+  plinthGeo.rotateX(-Math.PI / 2)
+  const plinth = new THREE.Mesh(plinthGeo, palette.limestone)
+  plinth.position.y = 1.05
+  sphinx.add(bed, plinth)
 
-  // Muscular crouching hindquarters & folded thighs
-  const rump = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 2.95, 5.2, 10), palette.limestone)
-  rump.rotation.z = Math.PI / 2
-  rump.position.set(0, 3.3, -9.2)
+  // 2. Sculpted crouching lion ribcage, arched spine, loin, and muscular haunches
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(2.72, 20, 14), palette.limestone)
+  chest.scale.set(0.96, 0.86, 1.48)
+  chest.position.set(0, 3.35, 0.65)
+
+  // Weathered bedrock strata collars along the lion torso
+  for (const [sy, sz, rx, rz] of [
+    [2.05, -2.1, 2.55, 6.2],
+    [2.65, -2.2, 2.48, 5.9],
+  ] as [number, number, number, number][]) {
+    const stratum = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.94, rx, 0.42, 16), palette.sandstone)
+    stratum.scale.set(1.0, 1, rz / (rx * 2))
+    stratum.position.set(0, sy, sz)
+    sphinx.add(stratum)
+  }
+
+  const loin = new THREE.Mesh(new THREE.SphereGeometry(2.35, 18, 12), palette.limestone)
+  loin.scale.set(0.92, 0.82, 1.45)
+  loin.position.set(0, 3.05, -4.35)
+
+  const spineCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 4.85, 2.2),
+    new THREE.Vector3(0, 5.08, -1.6),
+    new THREE.Vector3(0, 4.78, -5.6),
+    new THREE.Vector3(0, 4.18, -9.1),
+  ])
+  const spine = new THREE.Mesh(new THREE.TubeGeometry(spineCurve, 18, 1.12, 10, false), palette.limestone)
+
+  const rump = new THREE.Mesh(new THREE.SphereGeometry(2.42, 18, 14), palette.limestone)
+  rump.scale.set(1.06, 0.88, 1.18)
+  rump.position.set(0, 3.12, -8.75)
+
+  const toeGeo = new THREE.CapsuleGeometry(0.19, 0.44, 4, 8)
+  toeGeo.rotateX(Math.PI / 2)
+
   for (const side of [-1, 1]) {
-    const haunch = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.9, 5.8), palette.limestone)
-    haunch.position.set(side * 2.5, 2.55, -7.8)
-    const rearPaw = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.1, 3.2), palette.limestone)
-    rearPaw.position.set(side * 2.75, 1.7, -4.6)
-    sphinx.add(haunch, rearPaw)
+    const thigh = new THREE.Mesh(new THREE.SphereGeometry(1.62, 14, 12), palette.limestone)
+    thigh.scale.set(0.68, 0.96, 1.58)
+    thigh.rotation.y = side * 0.12
+    thigh.position.set(side * 2.25, 2.72, -7.75)
+
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.8, 3.5, 12), palette.limestone)
+    shin.rotation.x = Math.PI / 2 - 0.14
+    shin.position.set(side * 2.46, 1.9, -4.95)
+
+    const rearPaw = new THREE.Mesh(new THREE.SphereGeometry(0.84, 12, 10), palette.limestone)
+    rearPaw.scale.set(0.95, 0.54, 1.32)
+    rearPaw.position.set(side * 2.52, 1.66, -3.15)
+    sphinx.add(thigh, shin, rearPaw)
+
+    for (let t = -1; t <= 1; t += 1) {
+      const toe = new THREE.Mesh(toeGeo, palette.sandstone)
+      toe.position.set(side * 2.52 + t * 0.28, 1.58, -2.18)
+      sphinx.add(toe)
+    }
   }
 
   // Curled lion tail sweeping around the right haunch
-  const tailSegA = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.2, 8), palette.limestone)
-  tailSegA.rotation.x = Math.PI / 2
-  tailSegA.rotation.z = 0.35
-  tailSegA.position.set(2.9, 1.9, -9.6)
-  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), palette.limestone)
-  tailTip.position.set(3.5, 1.9, -7.5)
-  sphinx.add(chest, midBack, rump, tailSegA, tailTip)
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.35, 2.65, -10.8),
+    new THREE.Vector3(2.65, 2.28, -10.85),
+    new THREE.Vector3(3.48, 1.92, -9.15),
+    new THREE.Vector3(3.38, 1.82, -6.95),
+  ])
+  const tail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 18, 0.27, 8, false), palette.limestone)
+  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), palette.sandstone)
+  tailTip.scale.set(0.9, 0.72, 1.35)
+  tailTip.position.set(3.36, 1.84, -6.65)
+  sphinx.add(chest, loin, spine, rump, tail, tailTip)
 
-  // Extended crouching forepaws framing the Dream Stele
+  // 3. Extended crouching forepaws framing the Dream Stele
+  const foreToeGeo = new THREE.CapsuleGeometry(0.21, 0.5, 4, 8)
+  foreToeGeo.rotateX(Math.PI / 2)
+
   for (const side of [-1, 1]) {
-    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.8, 3.4), palette.limestone)
-    shoulder.position.set(side * 2.25, 2.8, 4.0)
-    const forearm = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.65, 7.6), palette.limestone)
-    forearm.position.set(side * 2.15, 2.05, 8.2)
-    const paw = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.15, 2.3), palette.limestone)
-    paw.position.set(side * 2.15, 1.75, 12.1)
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(1.42, 14, 12), palette.limestone)
+    shoulder.scale.set(0.76, 1.12, 1.18)
+    shoulder.position.set(side * 2.1, 3.12, 3.75)
+
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.9, 6.8, 14), palette.limestone)
+    forearm.rotation.x = Math.PI / 2
+    forearm.scale.set(1.06, 1, 0.86)
+    forearm.position.set(side * 2.1, 2.0, 7.25)
+
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(1.06, 14, 10), palette.limestone)
+    paw.scale.set(1.04, 0.58, 1.32)
+    paw.position.set(side * 2.1, 1.72, 11.1)
     sphinx.add(shoulder, forearm, paw)
+
+    for (let t = 0; t < 4; t += 1) {
+      const offset = (t - 1.5) * 0.34
+      const toe = new THREE.Mesh(foreToeGeo, palette.sandstone)
+      toe.rotation.y = offset * 0.28
+      toe.position.set(side * 2.1 + offset, 1.62, 12.22 - Math.abs(offset) * 0.22)
+      sphinx.add(toe)
+    }
   }
 
-  // Dream Stele (red granite slab between the paws) + bronze Horus Brazier
-  const stele = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.1, 0.55), palette.granite)
-  stele.position.set(0, 2.85, 5.4)
-  const steleTop = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.55, 12, 1, false, 0, Math.PI), palette.granite)
-  steleTop.rotation.z = Math.PI / 2
-  steleTop.rotation.y = Math.PI / 2
-  steleTop.position.set(0, 4.4, 5.4)
+  // 4. Carved Dream Stele (round-topped red granite tablet) + sculpted Horus Brazier
+  const steleBaseGeo = new THREE.ExtrudeGeometry(createRoundedRectShape(2.65, 1.25, 0.22), {
+    depth: 0.42,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+  })
+  steleBaseGeo.rotateX(-Math.PI / 2)
+  const steleBase = new THREE.Mesh(steleBaseGeo, palette.sandstone)
+  steleBase.position.set(0, 1.4, 5.4)
 
-  const brazier = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.52, 1.05, 12), palette.lapis)
-  brazier.position.set(0, 1.85, 9.2)
-  const fire = new THREE.Mesh(new THREE.DodecahedronGeometry(0.58, 0), palette.ember)
-  fire.position.set(0, 2.6, 9.2)
+  const stele = new THREE.Mesh(createArchSteleGeometry(1.96, 3.15, 0.46), palette.granite)
+  stele.position.set(0, 1.82, 5.4)
+
+  const brazierProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.56, 0.0),
+    new THREE.Vector2(0.46, 0.22),
+    new THREE.Vector2(0.28, 0.56),
+    new THREE.Vector2(0.68, 0.82),
+    new THREE.Vector2(0.94, 1.06),
+    new THREE.Vector2(0.82, 1.08),
+    new THREE.Vector2(0.54, 0.84),
+    new THREE.Vector2(0.0, 0.8),
+  ]
+  const brazier = new THREE.Mesh(new THREE.LatheGeometry(brazierProfile, 14), palette.lapis)
+  brazier.position.set(0, 1.4, 9.15)
+  const brazierRim = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.06, 8, 16), palette.gold)
+  brazierRim.rotation.x = Math.PI / 2
+  brazierRim.position.set(0, 2.46, 9.15)
+
+  const fire = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 1), palette.ember)
+  fire.position.set(0, 2.66, 9.15)
   const fireHalo = makeGlowSprite(glowTex, '#ffae4c', 5.2, 0.22)
-  fireHalo.position.set(0, 2.85, 9.2)
-  sphinx.add(stele, steleTop, brazier, fire, fireHalo)
+  fireHalo.position.set(0, 2.9, 9.15)
+  sphinx.add(steleBase, stele, brazier, brazierRim, fire, fireHalo)
 
-  // Sculpted Royal Pharaoh Head, Flared Nemes Lappets, Crown & Chin Beard
+  // 5. Sculpted Royal Pharaoh Head, Flared Striped Nemes Headdress, Uraeus & Weathered Profile
   const headGrp = new THREE.Group()
-  headGrp.position.set(0, 7.25, 3.3)
+  headGrp.position.set(0, 7.25, 3.45)
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.25, 2.5, 10), palette.limestone)
-  neck.position.y = -1.25
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 2.12, 2.5, 14), palette.limestone)
+  neck.position.set(0, -1.25, -0.15)
 
-  // Flared Nemes headdress hood
-  const nemes = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 3.25, 4.1, 6), palette.limestone)
-  nemes.scale.set(1.22, 1, 0.86)
-  nemes.position.set(0, 0.55, -0.35)
+  // Flared striped Nemes headdress hood (Lathe profile + flared wings + chest lappets)
+  const nemesProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(1.52, 0.15),
+    new THREE.Vector2(2.38, 1.35),
+    new THREE.Vector2(2.58, 2.35),
+    new THREE.Vector2(2.12, 3.25),
+    new THREE.Vector2(1.25, 3.72),
+    new THREE.Vector2(0.0, 3.82),
+  ]
+  const nemesHood = new THREE.Mesh(new THREE.LatheGeometry(nemesProfile, 16), palette.nemes)
+  nemesHood.scale.set(1.28, 1, 0.88)
+  nemesHood.position.set(0, -1.25, -0.45)
 
-  // Left & right Nemes chest lappets draped forward onto shoulders
+  const lappetGeo = createNemesLappetGeometry()
   for (const side of [-1, 1]) {
-    const lappet = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.6, 1.35), palette.limestone)
-    lappet.rotation.z = side * -0.14
-    lappet.rotation.x = -0.16
-    lappet.position.set(side * 1.65, -0.85, 0.55)
-    headGrp.add(lappet)
+    const wing = new THREE.Mesh(createNemesWingGeometry(side), palette.nemes)
+    wing.rotation.y = side * -0.28
+    wing.position.set(side * 1.12, 0.55, -0.15)
+
+    const lappet = new THREE.Mesh(lappetGeo, palette.nemes)
+    lappet.rotation.z = side * -0.15
+    lappet.rotation.x = -0.2
+    lappet.position.set(side * 1.56, -0.95, 0.68)
+    headGrp.add(wing, lappet)
   }
 
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.42, 6), palette.lapis)
-  band.scale.set(1.23, 1, 0.87)
-  band.position.set(0, 2.08, -0.35)
+  // Royal headband & sacred Uraeus cobra
+  const headband = new THREE.Mesh(new THREE.CylinderGeometry(1.78, 1.82, 0.34, 16), palette.lapis)
+  headband.scale.set(1.18, 1, 0.92)
+  headband.position.set(0, 1.65, 0.08)
 
-  // Carved face, cheekbones, weathered nose & royal beard base
-  const face = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.95, 2.1), palette.limestone)
-  face.position.set(0, 0.35, 0.78)
-  const brow = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.42, 0.5), palette.limestone)
-  brow.position.set(0, 1.18, 1.72)
-  const cheek = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 0.45), palette.limestone)
-  cheek.position.set(0, 0.25, 1.68)
-  const chinBeard = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.25, 0.65), palette.sandstone)
-  chinBeard.position.set(0, -1.2, 1.55)
-  const uraeus = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.85, 6), palette.gold)
-  uraeus.position.set(0, 2.5, 1.48)
+  const uraeusCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 1.68, 1.48),
+    new THREE.Vector3(0, 2.02, 1.72),
+    new THREE.Vector3(0, 2.42, 1.56),
+    new THREE.Vector3(0, 2.66, 1.7),
+  ])
+  const uraeusBody = new THREE.Mesh(new THREE.TubeGeometry(uraeusCurve, 12, 0.1, 8, false), palette.gold)
+  const uraeusHood = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), palette.gold)
+  uraeusHood.scale.set(1.25, 1.38, 0.42)
+  uraeusHood.position.set(0, 2.52, 1.64)
+  const uraeusHead = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.28, 8), palette.gold)
+  uraeusHead.rotation.x = Math.PI * 0.42
+  uraeusHead.position.set(0, 2.68, 1.78)
 
-  headGrp.add(neck, nemes, band, face, brow, cheek, chinBeard, uraeus)
+  // Weathered royal Pharaoh profile (cranium, brow, cheekbones, weathered nose, lips & beard)
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(1.36, 20, 16), palette.limestone)
+  cranium.scale.set(0.88, 1.14, 0.96)
+  cranium.position.set(0, 0.38, 0.62)
+
+  const browRidge = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 1.38, 4, 10), palette.limestone)
+  browRidge.rotation.z = Math.PI / 2
+  browRidge.position.set(0, 1.06, 1.52)
+
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.44, 10, 8), palette.limestone)
+    cheek.scale.set(1.08, 0.72, 0.76)
+    cheek.position.set(side * 0.62, 0.24, 1.54)
+
+    const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), palette.sandstone)
+    eyelid.scale.set(1.25, 0.62, 0.58)
+    eyelid.position.set(side * 0.46, 0.68, 1.64)
+    headGrp.add(cheek, eyelid)
+  }
+
+  // Weathered nose bridge (blunted tip)
+  const noseShape = new THREE.Shape()
+  noseShape.moveTo(0, 0.55)
+  noseShape.lineTo(0.26, -0.18)
+  noseShape.lineTo(0.06, -0.26)
+  noseShape.lineTo(-0.08, 0.1)
+  noseShape.closePath()
+  const noseGeo = new THREE.ExtrudeGeometry(noseShape, {
+    depth: 0.34,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+  })
+  noseGeo.translate(0, 0, -0.17)
+  noseGeo.rotateY(-Math.PI / 2)
+  const nose = new THREE.Mesh(noseGeo, palette.sandstone)
+  nose.position.set(0, 0.48, 1.72)
+
+  const lips = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.52, 4, 8), palette.limestone)
+  lips.rotation.z = Math.PI / 2
+  lips.position.set(0, -0.26, 1.64)
+
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), palette.limestone)
+  chin.scale.set(0.95, 0.85, 0.92)
+  chin.position.set(0, -0.66, 1.48)
+
+  const chinBeard = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 1.32, 8), palette.sandstone)
+  chinBeard.rotation.x = -0.08
+  chinBeard.position.set(0, -1.24, 1.44)
+
+  headGrp.add(
+    neck,
+    nemesHood,
+    headband,
+    uraeusBody,
+    uraeusHood,
+    uraeusHead,
+    cranium,
+    browRidge,
+    nose,
+    lips,
+    chin,
+    chinBeard,
+  )
   sphinx.add(headGrp)
 
   return { sphinx, fire, fireHalo }

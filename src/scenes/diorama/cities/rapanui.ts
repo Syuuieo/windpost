@@ -6,20 +6,29 @@ import {
   buildContinuousRailing,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
-import { createParisianBench } from './parisAssets'
+import {
+  createRegionalSeating,
+  createTussockGrassPatch,
+  type WindSwayPatch,
+} from './foliageKit'
 import {
   createAhuTongarikiPlatform,
   createBirdmanAltar,
+  createCoastalBasaltCliff,
+  createHarePaengaRuin,
+  createPetroglyphStele,
   createRanoRarakuQuarry,
   createRapanuiPalette,
+  createVolcanicSeaStack,
 } from './rapanuiAssets'
 
 /**
  * 复活节岛 · 摩艾石像阵（1:1 原生米制南太海岸重造）：
  * - 站在玄武岩草原与「鸟人石刻火坛」前景露台，正对巍然矗立于镜面南太平洋海崖之畔的 62 m 阿胡通加里基石台与 9 尊摩艾巨石像；
- * - 左侧拉诺拉拉库火山斜坡清晰半埋古采石像群，海中耸立两座火山海蚀岩屿，赤金破晓从海面升起。
+ * - 左侧拉诺拉拉库火山斜坡清晰半埋古采石像群，海中耸立多层火山海蚀岩屿，赤金破晓从海面升起。
  */
 export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   const g = ctx.group
@@ -34,7 +43,7 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   const palette = createRapanuiPalette(ctx.textures)
 
   // -------------------------------------------------------------------------
-  // 1. 1:1 南太平洋火山草原海岸 + 前景玄武岩露台 + 海崖与镜面大洋
+  // 1. 1:1 南太平洋火山草原海岸 + 前景玄武岩露台 + 起伏海崖浪沫与镜面大洋
   // -------------------------------------------------------------------------
   const volcanicGrassMat = applyPbrSet(
     createMat('#4a5c35', { roughness: 0.94, bumpMap: ctx.textures.plasterBump, bumpScale: 0.04 }),
@@ -51,11 +60,9 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   openGround.receiveShadow = true
   g.add(openGround)
 
-  // Sculpted coastal basalt seawall cliff face dropping directly into the Pacific ocean
-  const cliffFace = new THREE.Mesh(new THREE.BoxGeometry(420, 3.2, 5.2), palette.basalt)
-  cliffFace.position.set(0, -1.5, -39.2)
-  cliffFace.receiveShadow = true
-  g.add(cliffFace)
+  // Organic undulating coastal basalt cliff heightfield + surf foam strip
+  const { cliff: coastalCliff, foamStrip, foamMat } = createCoastalBasaltCliff(WATER_Y)
+  g.add(coastalCliff)
 
   // Foreground carved volcanic slate terrace (x: -26..+26, z: 6..22)
   const terrace = new THREE.Mesh(new THREE.BoxGeometry(52, 1.35, 16), palette.basalt)
@@ -71,10 +78,15 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   ]
   buildContinuousRailing(g, rails, 'stone')
 
-  const bench = createParisianBench()
-  bench.position.set(6.8, PROMENADE_Y, 9.6)
-  bench.rotation.y = Math.PI
-  g.add(bench)
+  const seatingEast = createRegionalSeating('rapanui')
+  seatingEast.position.set(6.8, PROMENADE_Y, 9.6)
+  seatingEast.rotation.y = Math.PI
+  g.add(seatingEast)
+
+  const seatingWest = createRegionalSeating('rapanui')
+  seatingWest.position.set(-12.4, PROMENADE_Y, 11.4)
+  seatingWest.rotation.y = Math.PI * 0.88
+  g.add(seatingWest)
 
   // Weathered stepping tuff stone walkway linking terrace to Ahu Tongariki ramp
   for (let s = 0; s < 12; s += 1) {
@@ -107,16 +119,40 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
     },
   )
 
-  // Offshore volcanic basalt sea stacks (Motu islets) emerging from the Pacific surf
-  for (const [ix, iz, r, h] of [
+  // Layered volcanic basalt sea stacks (Motu islets) emerging from the Pacific surf
+  const stackSpecs: [number, number, number, number][] = [
     [54, -108, 12, 18],
     [82, -135, 16, 26],
     [-46, -125, 10, 14],
-  ] as [number, number, number, number][]) {
-    const stack = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), palette.basalt)
-    stack.position.set(ix, WATER_Y + h * 0.35, iz)
+  ]
+  stackSpecs.forEach(([ix, iz, r, h], idx) => {
+    const stack = createVolcanicSeaStack(palette, r, h, idx * 2.3 + 1.1)
+    stack.position.set(ix, WATER_Y, iz)
     stack.rotation.y = ix * 0.1
     g.add(stack)
+  })
+
+  // Rapa Nui Hare Paenga boat-shaped stone house ruins on the coastal meadow flanks
+  const eastRuin = createHarePaengaRuin(palette)
+  eastRuin.position.set(17.5, -0.02, -9.5)
+  eastRuin.rotation.y = -0.28
+  g.add(eastRuin)
+
+  const westRuin = createHarePaengaRuin(palette)
+  westRuin.position.set(-21.5, -0.02, -14.0)
+  westRuin.rotation.y = 0.36
+  g.add(westRuin)
+
+  // Carved Rapa Nui petroglyph steles (Make-Make / Tangata Manu)
+  for (const [sx, sy, sz, rotY, sh] of [
+    [-12.2, PROMENADE_Y, 7.6, 0.25, 1.55],
+    [4.4, 0, -2.5, -0.35, 1.75],
+    [-6.0, 0, -17.5, 0.22, 1.85],
+  ] as [number, number, number, number, number][]) {
+    const stele = createPetroglyphStele(palette, sh)
+    stele.position.set(sx, sy, sz)
+    stele.rotation.y = rotY
+    g.add(stele)
   }
 
   // Scattered coastal volcanic boulders across the turf & surf edge
@@ -136,6 +172,25 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
     g.add(rock)
   }
 
+  // Coastal tussock grass patches across the volcanic meadow & cliff flanks
+  const grassPatches: WindSwayPatch[] = []
+  const grassSpots: [number, number, number, number, number][] = [
+    [-12, -4, 48, 5.5, 11],
+    [11, -2, 46, 5.2, 23],
+    [-26, -24, 52, 6.2, 37],
+    [25, -22, 52, 6.0, 49],
+    [36, -8, 44, 5.8, 61],
+    [-34, 4, 42, 5.5, 73],
+    [32, 8, 42, 5.5, 89],
+    [-15, -26, 40, 4.8, 97],
+  ]
+  for (const [gx, gz, count, radius, seed] of grassSpots) {
+    const patch = createTussockGrassPatch(count, radius, seed)
+    patch.position.set(gx, -0.02, gz)
+    g.add(patch)
+    grassPatches.push(patch)
+  }
+
   // -------------------------------------------------------------------------
   // 2. 阿胡通加里基 9 尊摩艾巨石阵 + 前景鸟人火坛 + 左侧独立拉诺拉拉库火山采石丘
   // -------------------------------------------------------------------------
@@ -151,7 +206,7 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   g.add(quarryMountains)
 
   // Pacific golden dawn salt-spray & sunlit dust motes drifting across the headland
-  const dustCount = 120
+  const dustCount = 140
   const dustPos = new Float32Array(dustCount * 3)
   for (let i = 0; i < dustCount; i += 1) {
     const a = i * 2.399963
@@ -166,10 +221,10 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
     dustGeo,
     new THREE.PointsMaterial({
       color: '#ffe0b4',
-      size: 0.34,
-      map: ctx.textures.glowHalo,
+      size: 0.36,
+      map: createSoftParticleTexture('dot'),
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.48,
       depthWrite: false,
     }),
   )
@@ -239,6 +294,7 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   })
 
   const tickGulls = createGlidingBirds(g, [6, 26, -42], 34, 5)
+  const foamBaseZ = foamStrip.position.z
 
   ctx.addTick((t, dt) => {
     tickGulls(t)
@@ -247,6 +303,11 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
       f.scale.setScalar(1 + Math.sin(t * 7.8 + idx) * 0.14 + fireBoost * 0.18)
     })
     dawnDust.position.x = Math.sin(t * 0.08) * 3.5
+    foamStrip.position.z = foamBaseZ + Math.sin(t * 0.95) * 0.55
+    foamMat.opacity = 0.36 + Math.sin(t * 0.95) * 0.1
+    for (const patch of grassPatches) {
+      patch.update(t)
+    }
   })
 
   ctx.addMoodHook((mood) => {
@@ -262,6 +323,7 @@ export function buildRapanuiCity(ctx: DioramaBuilderCtx) {
   openGround.castShadow = false
   terrace.castShadow = false
   dawnDust.castShadow = false
+  foamStrip.castShadow = false
 }
 
 export const buildRapanui = buildRapanuiCity

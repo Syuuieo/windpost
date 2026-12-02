@@ -262,7 +262,9 @@ export function createVintageStreetLamp(palette: GriffithPalette, glowTex: THREE
 
 /**
  * 1:1 《爱乐之城》米娅（明黄连衣裙）与塞巴斯蒂安（深蓝西装）双人华尔兹舞像
- * Smooth continuous neck/shoulder/waist anatomy, sculpted hair silhouettes, and embracing dance posture.
+ * Journey / La La Land inspired sculptural silhouettes:
+ * - Flowing LatheGeometry yellow dress with gentle breeze sway
+ * - Tailored navy suit partner with lapel/shirt-V & waltz embrace
  */
 export function createLaLaLandDancers(palette: GriffithPalette) {
   const pair = new THREE.Group()
@@ -270,124 +272,267 @@ export function createLaLaLandDancers(palette: GriffithPalette) {
 
   // Mia facing Sebastian slightly inward (waltz pose)
   const mia = new THREE.Group()
-  mia.position.set(-0.38, 0, 0.08)
-  mia.rotation.y = 0.45
+  mia.position.set(-0.36, 0, 0.08)
+  mia.rotation.y = 0.44
 
-  for (const lx of [-0.08, 0.08]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.032, 0.52, 8), palette.skinTone)
-    leg.position.set(lx, 0.26, lx > 0 ? 0.05 : -0.05)
-    leg.rotation.x = lx > 0 ? -0.18 : 0.15
-    mia.add(leg)
+  for (const lx of [-0.075, 0.075]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.026, 0.48, 8), palette.skinTone)
+    leg.position.set(lx, 0.24, lx > 0 ? 0.06 : -0.05)
+    leg.rotation.x = lx > 0 ? -0.2 : 0.16
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.04, 0.13), palette.miaYellow)
+    shoe.position.set(lx, 0.02, lx > 0 ? 0.12 : -0.1)
+    mia.add(leg, shoe)
   }
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.46, 0.68, 16), palette.miaYellow)
-  skirt.position.y = 0.68
-  const bodice = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.125, 0.4, 12), palette.miaYellow)
-  bodice.position.y = 1.18
-  const neckM = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.052, 0.14, 8), palette.skinTone)
-  neckM.position.y = 1.42
-  const headM = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), palette.skinTone)
-  headM.position.y = 1.54
+
+  // Flowing LatheGeometry A-line yellow dress skirt with soft bell flare & hem ripple
+  const skirtPts: THREE.Vector2[] = [
+    new THREE.Vector2(0.56, 0.0),
+    new THREE.Vector2(0.52, 0.08),
+    new THREE.Vector2(0.42, 0.22),
+    new THREE.Vector2(0.28, 0.42),
+    new THREE.Vector2(0.18, 0.6),
+    new THREE.Vector2(0.125, 0.72),
+  ]
+  const skirtGeo = new THREE.LatheGeometry(skirtPts, 24)
+  // Subtle pleated hem wave for sculptural cloth silhouette
+  const sPos = skirtGeo.attributes.position
+  for (let i = 0; i < sPos.count; i += 1) {
+    const px = sPos.getX(i)
+    const py = sPos.getY(i)
+    const pz = sPos.getZ(i)
+    const ang = Math.atan2(pz, px)
+    const hemFactor = Math.max(0, 1 - py / 0.72)
+    const ripple = 1 + Math.sin(ang * 5) * 0.065 * hemFactor
+    sPos.setX(i, px * ripple)
+    sPos.setZ(i, pz * ripple)
+  }
+  skirtGeo.computeVertexNormals()
+
+  const skirt = new THREE.Mesh(skirtGeo, palette.miaYellow)
+  skirt.position.y = 0.34
+
+  // Sculpted LatheGeometry bodice tapering to waist and flaring gently to shoulders
+  const bodicePts: THREE.Vector2[] = [
+    new THREE.Vector2(0.125, 0.0),
+    new THREE.Vector2(0.145, 0.14),
+    new THREE.Vector2(0.155, 0.28),
+    new THREE.Vector2(0.135, 0.37),
+    new THREE.Vector2(0.06, 0.41),
+  ]
+  const bodice = new THREE.Mesh(new THREE.LatheGeometry(bodicePts, 16), palette.miaYellow)
+  bodice.position.y = 1.04
+
+  const neckM = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.048, 0.13, 8), palette.skinTone)
+  neckM.position.y = 1.47
+  const headM = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), palette.skinTone)
+  headM.scale.set(0.92, 1.08, 0.96)
+  headM.position.y = 1.59
   const hairM = new THREE.Mesh(
-    new THREE.SphereGeometry(0.125, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
+    new THREE.SphereGeometry(0.122, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.68),
     palette.hairDark,
   )
-  hairM.rotation.x = -0.35
-  hairM.position.set(0, 1.56, -0.02)
-  // Raised & clasped waltz arms
-  const armMLead = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.52, 8), palette.skinTone)
-  armMLead.rotation.z = -1.18
-  armMLead.position.set(0.24, 1.32, 0.08)
-  const armMShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.48, 8), palette.skinTone)
-  armMShoulder.rotation.z = 0.72
-  armMShoulder.rotation.x = -0.45
-  armMShoulder.position.set(0.14, 1.34, 0.16)
-  mia.add(skirt, bodice, neckM, headM, hairM, armMLead, armMShoulder)
+  hairM.rotation.x = -0.36
+  hairM.position.set(0, 1.61, -0.02)
+  const chignon = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), palette.hairDark)
+  chignon.position.set(0, 1.56, -0.12)
 
-  // Sebastian facing Mia in tailored navy suit
+  // Articulated waltz arms (upper + forearm)
+  const armMLead = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.54, 8), palette.skinTone)
+  armMLead.rotation.z = -1.16
+  armMLead.position.set(0.24, 1.36, 0.08)
+  const armMShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.024, 0.48, 8), palette.skinTone)
+  armMShoulder.rotation.z = 0.74
+  armMShoulder.rotation.x = -0.45
+  armMShoulder.position.set(0.14, 1.38, 0.16)
+  mia.add(skirt, bodice, neckM, headM, hairM, chignon, armMLead, armMShoulder)
+
+  // Sebastian facing Mia in tailored navy suit silhouette
   const seb = new THREE.Group()
-  seb.position.set(0.38, 0, -0.08)
+  seb.position.set(0.36, 0, -0.08)
   seb.rotation.y = -2.68
 
-  for (const lx of [-0.095, 0.095]) {
-    const trouser = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.056, 0.86, 10), palette.sebNavy)
+  for (const lx of [-0.09, 0.09]) {
+    const trouser = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.052, 0.86, 10), palette.sebNavy)
     trouser.position.set(lx, 0.43, lx > 0 ? 0.06 : -0.06)
     trouser.rotation.x = lx > 0 ? 0.14 : -0.14
-    seb.add(trouser)
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.16), palette.iron)
+    shoe.position.set(lx, 0.025, lx > 0 ? 0.13 : -0.12)
+    seb.add(trouser, shoe)
   }
-  const hipsS = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.24, 12), palette.sebNavy)
-  hipsS.position.y = 0.88
-  const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.56, 12), palette.sebNavy)
-  jacket.position.y = 1.2
-  const neckS = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.06, 0.14, 8), palette.skinTone)
-  neckS.position.y = 1.52
-  const headS = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), palette.skinTone)
-  headS.position.y = 1.65
+
+  // Tailored jacket torso using LatheGeometry for broad shoulders & tapered waist
+  const jacketPts: THREE.Vector2[] = [
+    new THREE.Vector2(0.165, 0.0),
+    new THREE.Vector2(0.155, 0.22),
+    new THREE.Vector2(0.195, 0.46),
+    new THREE.Vector2(0.215, 0.64),
+    new THREE.Vector2(0.075, 0.72),
+  ]
+  const jacket = new THREE.Mesh(new THREE.LatheGeometry(jacketPts, 16), palette.sebNavy)
+  jacket.scale.set(1.12, 1, 0.78)
+  jacket.position.y = 0.82
+
+  // Crisp ivory shirt V-collar & slim dark tie
+  const shirtV = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 4), palette.pianoIvory)
+  shirtV.rotation.x = Math.PI
+  shirtV.rotation.y = Math.PI / 4
+  shirtV.position.set(0, 1.4, 0.13)
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.26, 0.02), palette.iron)
+  tie.position.set(0, 1.32, 0.15)
+
+  const neckS = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.058, 0.13, 8), palette.skinTone)
+  neckS.position.y = 1.56
+  const headS = new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 12), palette.skinTone)
+  headS.scale.set(0.92, 1.08, 0.96)
+  headS.position.y = 1.69
   const hairS = new THREE.Mesh(
-    new THREE.SphereGeometry(0.128, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.SphereGeometry(0.128, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
     palette.hairDark,
   )
   hairS.rotation.x = -0.32
-  hairS.position.set(0, 1.67, -0.015)
-  const armSLead = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.54, 8), palette.sebNavy)
+  hairS.position.set(0, 1.71, -0.015)
+
+  const armSLead = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.54, 8), palette.sebNavy)
   armSLead.rotation.z = 1.1
-  armSLead.position.set(-0.26, 1.38, 0.08)
-  const armSWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.48, 8), palette.sebNavy)
+  armSLead.position.set(-0.26, 1.4, 0.08)
+  const armSWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.48, 8), palette.sebNavy)
   armSWaist.rotation.z = -0.68
   armSWaist.rotation.x = -0.55
-  armSWaist.position.set(-0.14, 1.24, 0.18)
-  seb.add(hipsS, jacket, neckS, headS, hairS, armSLead, armSWaist)
+  armSWaist.position.set(-0.14, 1.26, 0.18)
+  seb.add(jacket, shirtV, tie, neckS, headS, hairS, armSLead, armSWaist)
 
   pair.add(mia, seb)
+  pair.userData.update = (time: number) => {
+    skirt.rotation.z = Math.sin(time * 1.9) * 0.045
+    skirt.rotation.x = Math.cos(time * 1.45) * 0.035
+    mia.rotation.z = Math.sin(time * 1.2) * 0.02
+    seb.rotation.z = Math.sin(time * 1.2) * 0.015
+  }
   return pair
 }
 
-/** 1:1 古典黑色大三角钢琴（带撑杆、曲面琴尾与黑白相间琴键，点击轻响醒亮）. */
+/** 1:1 古典黑色大三角钢琴（曲面 ExtrudeGeometry 琴尾、掀盖铜竖琴、琴键与踏板）. */
 export function createJazzGrandPiano(palette: GriffithPalette) {
   const piano = new THREE.Group()
   piano.name = 'lala-grand-piano'
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.36, 1.85), palette.pianoBlack)
-  body.position.set(0, 0.84, 0)
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.74, 0.36, 16), palette.pianoBlack)
-  tail.position.set(0.02, 0.84, -0.9)
-  // Propped grand piano lid + brass prop stick
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.048, 1.82), palette.pianoBlack)
-  lid.position.set(0.18, 1.34, -0.14)
-  lid.rotation.z = 0.42
-  const propStick = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.72, 6), palette.brass)
-  propStick.position.set(0.62, 1.3, 0.25)
-  propStick.rotation.z = -0.12
+  // True S-curved grand piano body silhouette (straight bass side on left, swept treble curve on right)
+  const bodyShape = new THREE.Shape()
+  bodyShape.moveTo(-0.76, -0.78)
+  bodyShape.lineTo(0.76, -0.78)
+  bodyShape.lineTo(0.76, 0.15)
+  bodyShape.bezierCurveTo(0.76, 0.62, 0.34, 0.72, 0.28, 1.12)
+  bodyShape.bezierCurveTo(0.22, 1.54, -0.08, 1.76, -0.4, 1.72)
+  bodyShape.bezierCurveTo(-0.68, 1.68, -0.76, 1.42, -0.76, 1.05)
+  bodyShape.closePath()
 
-  // Keybed with crisp individual ivory/ebony piano keys instead of a glowing white slab
-  const keyBed = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.08, 0.34), palette.pianoBlack)
-  keyBed.position.set(0, 0.72, 0.98)
-  const ivoryStrip = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.035, 0.22), palette.pianoIvory)
-  ivoryStrip.position.set(0, 0.77, 1.02)
-  piano.add(keyBed, ivoryStrip)
+  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 0.34,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.02,
+    bevelSegments: 3,
+    curveSegments: 20,
+  })
+  bodyGeo.rotateX(-Math.PI / 2)
+  const body = new THREE.Mesh(bodyGeo, palette.pianoBlack)
+  body.position.set(0, 0.68, 0)
+
+  // Warm brass harp / soundboard visible inside when lid is propped
+  const harpGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 0.02,
+    bevelEnabled: false,
+    curveSegments: 16,
+  })
+  harpGeo.rotateX(-Math.PI / 2)
+  const harp = new THREE.Mesh(harpGeo, palette.brass)
+  harp.scale.set(0.86, 1, 0.86)
+  harp.position.set(0, 1.025, 0.04)
+
+  // Matching curved ExtrudeGeometry lid propped open + brass prop stick
+  const lidGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 0.042,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+    curveSegments: 20,
+  })
+  lidGeo.rotateX(-Math.PI / 2)
+  const lid = new THREE.Mesh(lidGeo, palette.pianoBlack)
+  lid.position.set(-0.74, 1.06, 0)
+  // Shift geometry pivot to left hinge edge so lid opens cleanly
+  lidGeo.translate(0.74, 0, 0)
+  lid.rotation.z = 0.44
+
+  const propStick = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.72, 6), palette.brass)
+  propStick.position.set(0.56, 1.32, 0.16)
+  propStick.rotation.z = -0.14
+
+  // Sculpted ExtrudeGeometry keybed with side cheek-blocks + fallboard + ivory/ebony keys
+  const keybedShape = new THREE.Shape()
+  keybedShape.moveTo(-0.78, 0)
+  keybedShape.lineTo(0.78, 0)
+  keybedShape.lineTo(0.78, 0.34)
+  keybedShape.lineTo(-0.78, 0.34)
+  keybedShape.closePath()
+  const keyBedGeo = new THREE.ExtrudeGeometry(keybedShape, {
+    depth: 0.085,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.015,
+    bevelSegments: 2,
+  })
+  keyBedGeo.rotateX(-Math.PI / 2)
+  const keyBed = new THREE.Mesh(keyBedGeo, palette.pianoBlack)
+  keyBed.position.set(0, 0.67, 1.08)
+
+  for (const cx of [-0.73, 0.73]) {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.34), palette.pianoBlack)
+    cheek.position.set(cx, 0.78, 0.92)
+    piano.add(cheek)
+  }
+  const musicDesk = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.22, 0.025), palette.pianoBlack)
+  musicDesk.position.set(0, 1.14, 0.72)
+  musicDesk.rotation.x = -0.22
+
+  const ivoryStrip = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.036, 0.22), palette.pianoIvory)
+  ivoryStrip.position.set(0, 0.77, 0.95)
+  piano.add(keyBed, musicDesk, ivoryStrip)
   for (let k = -5; k <= 5; k += 1) {
     if (k === -3 || k === 0 || k === 4) continue
     const sharp = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.035, 0.13), palette.pianoBlack)
-    sharp.position.set(k * 0.115, 0.795, 0.97)
+    sharp.position.set(k * 0.115, 0.795, 0.9)
     piano.add(sharp)
   }
 
-  for (const [lx, lz] of [[-0.66, 0.84], [0.66, 0.84], [0, -1.42]] as [number, number][]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.038, 0.68, 8), palette.pianoBlack)
+  // Three tapered legs + pedal lyre with brass pedals
+  for (const [lx, lz] of [
+    [-0.64, 0.8],
+    [0.64, 0.8],
+    [-0.28, -1.46],
+  ] as [number, number][]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.036, 0.68, 8), palette.pianoBlack)
     leg.position.set(lx, 0.34, lz)
     piano.add(leg)
   }
+  const lyre = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.56, 0.06), palette.pianoBlack)
+  lyre.position.set(0, 0.38, 0.76)
+  const pedalBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.14), palette.brass)
+  pedalBar.position.set(0, 0.12, 0.8)
+  piano.add(lyre, pedalBar)
 
   const bench = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.08, 0.4), palette.pianoBlack)
-  bench.position.set(0, 0.48, 1.46)
+  bench.position.set(0, 0.48, 1.44)
   for (const bx of [-0.36, 0.36]) {
-    for (const bz of [1.3, 1.62]) {
+    for (const bz of [1.28, 1.6]) {
       const bLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.46, 6), palette.pianoBlack)
       bLeg.position.set(bx, 0.23, bz)
       piano.add(bLeg)
     }
   }
 
-  piano.add(body, tail, lid, propStick, bench)
+  piano.add(body, harp, lid, propStick, bench)
   return piano
 }
 
@@ -413,33 +558,119 @@ export function createPlanetariumCanopy(palette: GriffithPalette) {
   return canopy
 }
 
-/** 远山李山顶「HOLLYWOOD」经典九字母山脊标牌. */
+function buildHollywoodLetterShapes(ch: string): THREE.Shape[] {
+  const shapes: THREE.Shape[] = []
+  const rect = (x0: number, y0: number, x1: number, y1: number) => {
+    const s = new THREE.Shape()
+    s.moveTo(x0, y0)
+    s.lineTo(x1, y0)
+    s.lineTo(x1, y1)
+    s.lineTo(x0, y1)
+    s.closePath()
+    return s
+  }
+
+  if (ch === 'H') {
+    shapes.push(rect(-0.98, -1.8, -0.52, 1.8), rect(0.52, -1.8, 0.98, 1.8), rect(-0.56, -0.24, 0.56, 0.24))
+  } else if (ch === 'L') {
+    shapes.push(rect(-0.82, -1.8, -0.34, 1.8), rect(-0.36, -1.8, 0.92, -1.32))
+  } else if (ch === 'Y') {
+    const s = new THREE.Shape()
+    s.moveTo(-0.24, -1.8)
+    s.lineTo(0.24, -1.8)
+    s.lineTo(0.24, -0.1)
+    s.lineTo(1.06, 1.8)
+    s.lineTo(0.56, 1.8)
+    s.lineTo(0, 0.42)
+    s.lineTo(-0.56, 1.8)
+    s.lineTo(-1.06, 1.8)
+    s.lineTo(-0.24, -0.1)
+    s.closePath()
+    shapes.push(s)
+  } else if (ch === 'W') {
+    const s = new THREE.Shape()
+    s.moveTo(-1.24, 1.8)
+    s.lineTo(-0.78, 1.8)
+    s.lineTo(-0.46, -0.75)
+    s.lineTo(-0.18, 0.85)
+    s.lineTo(0.18, 0.85)
+    s.lineTo(0.46, -0.75)
+    s.lineTo(0.78, 1.8)
+    s.lineTo(1.24, 1.8)
+    s.lineTo(0.72, -1.8)
+    s.lineTo(0.28, -1.8)
+    s.lineTo(0, -0.15)
+    s.lineTo(-0.28, -1.8)
+    s.lineTo(-0.72, -1.8)
+    s.closePath()
+    shapes.push(s)
+  } else if (ch === 'O') {
+    const outer = new THREE.Shape()
+    outer.absellipse(0, 0, 0.96, 1.8, 0, Math.PI * 2, false, 0)
+    const hole = new THREE.Path()
+    hole.absellipse(0, 0, 0.5, 1.32, 0, Math.PI * 2, true, 0)
+    outer.holes.push(hole)
+    shapes.push(outer)
+  } else if (ch === 'D') {
+    const outer = new THREE.Shape()
+    outer.moveTo(-0.88, -1.8)
+    outer.lineTo(0.05, -1.8)
+    outer.bezierCurveTo(0.98, -1.8, 0.98, 1.8, 0.05, 1.8)
+    outer.lineTo(-0.88, 1.8)
+    outer.closePath()
+    const hole = new THREE.Path()
+    hole.moveTo(-0.42, -1.32)
+    hole.lineTo(-0.02, -1.32)
+    hole.bezierCurveTo(0.52, -1.32, 0.52, 1.32, -0.02, 1.32)
+    hole.lineTo(-0.42, 1.32)
+    hole.closePath()
+    outer.holes.push(hole)
+    shapes.push(outer)
+  }
+  return shapes
+}
+
+/** 远山李山顶「HOLLYWOOD」经典九字母山脊标牌（真斜笔划 ExtrudeGeometry + 钢桁架斜撑）. */
 export function createHollywoodSign(palette: GriffithPalette) {
   const sign = new THREE.Group()
   sign.name = 'hollywood-hills-sign'
 
-  const specs: Array<{ bars: Array<[number, number, number, number]> }> = [
-    { bars: [[-0.8, 0, 0.45, 3.6], [0.8, 0, 0.45, 3.6], [0, 0, 1.6, 0.48]] }, // H
-    { bars: [[-0.75, 0, 0.42, 3.6], [0.75, 0, 0.42, 3.6], [0, 1.55, 1.5, 0.45], [0, -1.55, 1.5, 0.45]] }, // O
-    { bars: [[-0.6, 0, 0.45, 3.6], [0.1, -1.55, 1.6, 0.48]] }, // L
-    { bars: [[-0.6, 0, 0.45, 3.6], [0.1, -1.55, 1.6, 0.48]] }, // L
-    { bars: [[0, -0.7, 0.45, 2.2], [-0.55, 0.9, 0.45, 1.8], [0.55, 0.9, 0.45, 1.8]] }, // Y
-    { bars: [[-0.9, 0, 0.4, 3.6], [0, -0.2, 0.4, 3.2], [0.9, 0, 0.4, 3.6], [-0.45, -1.55, 0.9, 0.42], [0.45, -1.55, 0.9, 0.42]] }, // W
-    { bars: [[-0.75, 0, 0.42, 3.6], [0.75, 0, 0.42, 3.6], [0, 1.55, 1.5, 0.45], [0, -1.55, 1.5, 0.45]] }, // O
-    { bars: [[-0.75, 0, 0.42, 3.6], [0.75, 0, 0.42, 3.6], [0, 1.55, 1.5, 0.45], [0, -1.55, 1.5, 0.45]] }, // O
-    { bars: [[-0.75, 0, 0.45, 3.6], [0.65, 0, 0.42, 3.0], [0, 1.55, 1.4, 0.45], [0, -1.55, 1.4, 0.45]] }, // D
-  ]
+  const letters = ['H', 'O', 'L', 'L', 'Y', 'W', 'O', 'O', 'D']
+  const extrudeOpts: THREE.ExtrudeGeometryOptions = {
+    depth: 0.24,
+    bevelEnabled: false,
+    curveSegments: 14,
+  }
 
-  specs.forEach((letter, idx) => {
+  letters.forEach((ch, idx) => {
     const lx = (idx - 4) * 3.1
-    const truss = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.4, 0.18), palette.iron)
-    truss.position.set(lx, -1.2, -0.35)
-    sign.add(truss)
-    for (const [bx, by, bw, bh] of letter.bars) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.24), palette.hollywoodWhite)
-      m.position.set(lx + bx, by, 0)
-      sign.add(m)
+    // Slight hillside stagger for authentic Mount Lee contour
+    const ly = Math.sin(idx * 0.45) * 0.18
+    const letterGroup = new THREE.Group()
+    letterGroup.position.set(lx, ly, 0)
+
+    const shapes = buildHollywoodLetterShapes(ch)
+    for (const shape of shapes) {
+      const geo = new THREE.ExtrudeGeometry(shape, extrudeOpts)
+      const mesh = new THREE.Mesh(geo, palette.hollywoodWhite)
+      mesh.position.z = -0.12
+      letterGroup.add(mesh)
     }
+
+    // Dual vertical steel stanchions + angled rear truss braces + horizontal tie bar
+    for (const sx of [-0.48, 0.48]) {
+      const stanchion = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.4, 0.14), palette.iron)
+      stanchion.position.set(sx, -0.65, -0.26)
+      const rearBrace = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 0.1), palette.iron)
+      rearBrace.position.set(sx, -1.15, -1.1)
+      rearBrace.rotation.x = 0.56
+      letterGroup.add(stanchion, rearBrace)
+    }
+    const crossTie = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.12, 0.12), palette.iron)
+    crossTie.position.set(0, -0.45, -0.3)
+    letterGroup.add(crossTie)
+
+    sign.add(letterGroup)
   })
 
   return sign

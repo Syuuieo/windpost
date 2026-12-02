@@ -6,8 +6,10 @@ import {
   buildContinuousRailing,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
+import { createFeatheredPalm, createTussockGrassPatch, type WindSwayPatch } from './foliageKit'
 import {
   createGriffithObservatory,
   createGriffithPalette,
@@ -30,6 +32,8 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   g.name = 'griffith-lalaland-scene'
 
   const TERRACE_Y = 0.55
+  const BASIN_Y = -12.5
+  const softDotTex = createSoftParticleTexture('dot')
   const cityMaterials = createCityPbrMaterials(ctx.textures)
   cityMaterials.addWeatherHook(ctx)
   const palette = createGriffithPalette(ctx.textures)
@@ -52,7 +56,7 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   const openGround = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), hillsideMat)
   openGround.name = 'open-horizon-ground'
   openGround.rotation.x = -Math.PI / 2
-  openGround.position.set(0, -6.2, -55)
+  openGround.position.set(0, BASIN_Y, -55)
   openGround.receiveShadow = true
   g.add(openGround)
 
@@ -70,14 +74,14 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   for (let i = 0; i < hPos.count; i += 1) {
     const wx = hPos.getX(i)
     const wz = hPos.getZ(i) - 65
-    // Foreground hilltop knoll under overlook terrace + tight Observatory knoll + Mount Lee ridge
-    const obsHill = Math.exp(-Math.pow((wx - 16.0) / 36, 2) - Math.pow((wz + 46) / 30, 2)) * 9.8
-    const fgRidge = Math.exp(-Math.pow(wx / 28, 2) - Math.pow((wz - 12) / 11, 2)) * 6.8
-    const mountLee = Math.exp(-Math.pow((wx + 14) / 22, 2) - Math.pow((wz + 84) / 20, 2)) * 21.5
-    const backRidge = Math.exp(-Math.pow((wz + 150) / 24, 2)) * (9.5 + Math.sin(wx * 0.045) * 4.5)
-    const h = Math.max(-6.3, Math.max(obsHill, fgRidge, mountLee, backRidge) - 6.2)
+    // Foreground hilltop knoll under overlook terrace + Observatory knoll + Mount Lee ridge
+    const obsHill = Math.exp(-Math.pow((wx - 16.0) / 36, 2) - Math.pow((wz + 46) / 30, 2)) * 15.8
+    const fgRidge = Math.exp(-Math.pow(wx / 28, 2) - Math.pow((wz - 12) / 11, 2)) * 13.0
+    const mountLee = Math.exp(-Math.pow((wx + 14) / 22, 2) - Math.pow((wz + 84) / 20, 2)) * 27.8
+    const backRidge = Math.exp(-Math.pow((wz + 150) / 24, 2)) * (14.5 + Math.sin(wx * 0.045) * 4.5)
+    const h = Math.max(BASIN_Y - 0.1, Math.max(obsHill, fgRidge, mountLee, backRidge) + BASIN_Y)
     hPos.setY(i, h)
-    tmpCol.copy(colLow).lerp(colMid, Math.min(1, Math.max(0, (h + 6.2) / 19)))
+    tmpCol.copy(colLow).lerp(colMid, Math.min(1, Math.max(0, (h - BASIN_Y) / 25)))
     hCol[i * 3] = tmpCol.r
     hCol[i * 3 + 1] = tmpCol.g
     hCol[i * 3 + 2] = tmpCol.b
@@ -91,6 +95,39 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   hillMesh.position.set(0, 0, -65)
   hills.add(hillMesh)
   g.add(hills)
+
+  // California palms framing the hillside flanks & chaparral tufts along slopes
+  const chaparralPatches: WindSwayPatch[] = []
+  const palmPlacements: Array<[number, number, number, number, number]> = [
+    [-19.5, TERRACE_Y - 0.25, 9.5, 6.8, 11],
+    [-15.8, TERRACE_Y - 0.1, 6.2, 5.9, 23],
+    [17.5, TERRACE_Y - 0.15, 6.6, 6.4, 37],
+    [20.2, TERRACE_Y - 0.35, 11.2, 7.1, 49],
+    [-11.5, TERRACE_Y - 2.4, -3.5, 6.2, 61],
+    [24.5, 0.2, -32, 6.6, 73],
+    [2.5, -0.4, -40, 5.8, 89],
+  ]
+  for (const [px, py, pz, height, seed] of palmPlacements) {
+    const palm = createFeatheredPalm(height, seed)
+    palm.position.set(px, py, pz)
+    g.add(palm)
+  }
+
+  const chaparralPlacements: Array<[number, number, number, number, number, number]> = [
+    [-14.5, TERRACE_Y - 0.8, 2.2, 32, 3.6, 101],
+    [13.5, TERRACE_Y - 0.85, 2.0, 28, 3.4, 107],
+    [-7.5, -1.6, -6.5, 34, 4.2, 113],
+    [23.0, 0.6, -38.0, 36, 4.5, 127],
+    [7.5, 0.4, -48.0, 32, 4.0, 131],
+    [-26.0, 1.8, -76.0, 30, 4.4, 139],
+    [-2.0, 2.2, -74.0, 28, 4.0, 149],
+  ]
+  for (const [cx, cy, cz, count, radius, seed] of chaparralPlacements) {
+    const patch = createTussockGrassPatch(count, radius, seed)
+    patch.position.set(cx, cy, cz)
+    g.add(patch)
+    chaparralPatches.push(patch)
+  }
 
   // Full crisp HOLLYWOOD sign mounted high in open sky gap between streetlamp & Observatory
   const hollywoodSign = createHollywoodSign(palette)
@@ -109,19 +146,57 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   terrace.receiveShadow = true
   g.add(terrace)
 
-  // Art Deco radial travertine stone inlay ribs + warm amber spotlight pool beneath streetlamp/dancers
+  // Art Deco stone terrace trim (stepped coping, bronze inlay fascia, and corner piers)
+  const frontCoping = new THREE.Mesh(new THREE.BoxGeometry(44.4, 0.24, 0.56), palette.stucco)
+  frontCoping.position.set(0, TERRACE_Y - 0.06, 4.02)
+  const frontBronzeBand = new THREE.Mesh(new THREE.BoxGeometry(44.2, 0.08, 0.08), palette.bronze)
+  frontBronzeBand.position.set(0, TERRACE_Y - 0.28, 3.98)
+  g.add(frontCoping, frontBronzeBand)
+
+  for (const px of [-21.5, 1.2, 6.8, 21.5]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.32, 0.62), palette.stucco)
+    pier.position.set(px, TERRACE_Y + 0.62, 4.25)
+    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.76), palette.sandstone)
+    pierCap.position.set(px, TERRACE_Y + 1.32, 4.25)
+    const pierFinial = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), palette.brass)
+    pierFinial.position.set(px, TERRACE_Y + 1.48, 4.25)
+    g.add(pier, pierCap, pierFinial)
+  }
+
   for (const sx of [-6.0, -1.5, 3.0, 7.5]) {
     const seam = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 15.6), palette.bronze)
     seam.position.set(sx, TERRACE_Y + 0.01, 12)
     g.add(seam)
   }
+
+  // Warm pool of golden lamplight under twin-globe lamp & dancers
   const lampLightPool = new THREE.Mesh(
-    new THREE.CircleGeometry(2.6, 28),
-    createMat('#ffcf78', { emissive: '#ffaa44', emissiveIntensity: 0.42, transparent: true, opacity: 0.28 }),
+    new THREE.CircleGeometry(3.8, 32),
+    new THREE.MeshBasicMaterial({
+      color: '#ffbe58',
+      map: softDotTex,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
   )
   lampLightPool.rotation.x = -Math.PI / 2
-  lampLightPool.position.set(-3.4, TERRACE_Y + 0.015, 5.5)
-  g.add(lampLightPool)
+  lampLightPool.position.set(-3.6, TERRACE_Y + 0.018, 5.45)
+  const lampLightCore = new THREE.Mesh(
+    new THREE.CircleGeometry(1.7, 28),
+    new THREE.MeshBasicMaterial({
+      color: '#ffe29c',
+      map: softDotTex,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  )
+  lampLightCore.rotation.x = -Math.PI / 2
+  lampLightCore.position.set(-3.6, TERRACE_Y + 0.022, 5.45)
+  g.add(lampLightPool, lampLightCore)
 
   // Wrought-iron hillside overlook railings (continuous along edge looking down onto LA lights)
   const rails: CityRailSegment[] = [
@@ -206,15 +281,37 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   const towerCount = 96
   const towers = new THREE.InstancedMesh(towerGeo, towerMat, towerCount)
   const dummy = new THREE.Object3D()
+
+  // Keep all towers and valley lights outside Mount Lee ((-14, -84), radius 22m) and Observatory hill
+  const isClearOfHills = (wx: number, wz: number, margin = 0) => {
+    const distMountLee = Math.hypot(wx + 14, wz + 84)
+    const distObsHill = Math.hypot(wx - 16, wz + 46)
+    const distFgRidge = Math.hypot(wx, wz - 12)
+    return distMountLee >= 22 + margin && distObsHill >= 20 + margin && distFgRidge >= 20 + margin
+  }
+
   for (let i = 0; i < towerCount; i += 1) {
     const u = ((i * 37) % 97) / 97
     const v = ((i * 53) % 97) / 97
-    const bx = -56 + u * 64
-    const bz = -36 - v * 78
-    const isDowntown = Math.hypot(bx + 24, bz + 76) < 16
-    const bh = isDowntown ? 4.8 + ((i * 19) % 6) : 1.6 + ((i * 11) % 3.4)
-    const bw = isDowntown ? 2.6 : 2.0
-    dummy.position.set(bx, -6.2 + bh * 0.5, bz)
+    let bx = -64 + u * 72
+    let bz = -28 - v * 74
+    if (!isClearOfHills(bx, bz, 2.2)) {
+      // Push outward radially from Mount Lee (-14, -84) into the deep LA basin
+      const dx = bx + 14
+      const dz = bz + 84
+      const ang = Math.atan2(dz, dx) || i * 0.618
+      const pushR = 25 + (i % 7) * 3.2
+      bx = -14 + Math.cos(ang) * pushR
+      bz = -84 + Math.sin(ang) * pushR
+      if (!isClearOfHills(bx, bz, 2.2)) {
+        bx = -48 - (i % 6) * 4.5
+        bz = -42 - ((i * 7) % 36)
+      }
+    }
+    const isDowntown = Math.hypot(bx + 42, bz + 58) < 18
+    const bh = isDowntown ? 5.6 + ((i * 19) % 7) : 2.0 + ((i * 11) % 3.8)
+    const bw = isDowntown ? 2.7 : 2.1
+    dummy.position.set(bx, BASIN_Y + bh * 0.5, bz)
     dummy.scale.set(bw, bh, bw)
     dummy.rotation.y = ((i % 7) - 3) * 0.08
     dummy.updateMatrix()
@@ -230,10 +327,20 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   const cMagenta = new THREE.Color('#ff7ed4')
   const cCyan = new THREE.Color('#80e8ff')
   for (let i = 0; i < streetLightsCount; i += 1) {
-    const gx = ((i * 29) % 114) - 66
-    const gz = -22 - ((i * 43) % 98)
+    let gx = ((i * 29) % 120) - 72
+    let gz = -22 - ((i * 43) % 92)
+    if (!isClearOfHills(gx, gz, 0.8)) {
+      const ang = (i * 2.39996) % (Math.PI * 2)
+      const r = 24.5 + (i % 15) * 2.1
+      gx = -14 + Math.cos(ang) * r
+      gz = -84 + Math.sin(ang) * r
+      if (!isClearOfHills(gx, gz, 0.8)) {
+        gx = -52 - (i % 18) * 1.4
+        gz = -30 - (i % 25) * 1.8
+      }
+    }
     lightPos[i * 3] = gx
-    lightPos[i * 3 + 1] = -5.75
+    lightPos[i * 3 + 1] = BASIN_Y + 0.45
     lightPos[i * 3 + 2] = gz
     const col = i % 5 === 0 ? cCyan : i % 3 === 0 ? cMagenta : cGold
     lightCol[i * 3] = col.r
@@ -246,22 +353,22 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   const valleyLights = new THREE.Points(
     lightGeo,
     new THREE.PointsMaterial({
-      size: 0.95,
+      size: 1.05,
       vertexColors: true,
-      map: ctx.textures.glowHalo,
+      map: softDotTex,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.88,
       depthWrite: false,
     }),
   )
   skylineGroup.add(valleyLights)
 
-  // Moving boulevard cars down in the LA basin
+  // Moving boulevard cars down in the LA basin (clear of Mount Lee)
   const boulevardCars: Array<{ mesh: THREE.Object3D; dir: number; baseX: number; speed: number }> = []
   for (let i = 0; i < 6; i += 1) {
     const car = createMiniCar(i % 2 === 0 ? '#ffd880' : '#ff86c8')
     car.scale.setScalar(1.35)
-    car.position.set(-40 + i * 14, -6.0, -34 - (i % 3) * 14)
+    car.position.set(-40 + i * 14, BASIN_Y + 0.25, -30 - (i % 3) * 10)
     const dir = i % 2 === 0 ? 1 : -1
     car.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2
     skylineGroup.add(car)
@@ -366,6 +473,11 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
     tickBirds(t)
     waltzSpinSpeed = THREE.MathUtils.lerp(waltzSpinSpeed, 0.28, dt * 0.25)
     dancers.rotation.y += dt * waltzSpinSpeed
+    const updateDancers = dancers.userData.update as ((time: number) => void) | undefined
+    updateDancers?.(t)
+    for (const patch of chaparralPatches) {
+      patch.update(t)
+    }
     canopy.rotation.y += dt * 0.14
 
     noteSprites.forEach((n, idx) => {
@@ -396,6 +508,8 @@ export function buildGriffithCity(ctx: DioramaBuilderCtx) {
   hillMesh.castShadow = false
   terrace.castShadow = false
   esplanadeWalk.castShadow = false
+  lampLightPool.castShadow = false
+  lampLightCore.castShadow = false
   valleyLights.castShadow = false
   towers.castShadow = false
 }

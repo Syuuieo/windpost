@@ -5,17 +5,22 @@ import type { DioramaBuilderCtx } from '../types'
 import {
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
 } from './cityKit'
 import { createShoreReedClump } from './daliAssets'
 import {
-  createDatePalm,
+  createFeatheredPalm,
+  createRegionalSeating,
+  createTussockGrassPatch,
+  type WindSwayPatch,
+} from './foliageKit'
+import {
   createEgyptianObelisk,
   createGizaPalette,
   createGreatSphinx,
   createLotusPillar,
   createSteppedPyramid,
 } from './gizaAssets'
-import { createParisianBench } from './parisAssets'
 
 /**
  * 吉萨 · 金字塔与狮身人面像（1:1 原生米制撒哈拉日落精修）：
@@ -41,17 +46,18 @@ export function buildGizaCity(ctx: DioramaBuilderCtx) {
   // -------------------------------------------------------------------------
   // 1. 1:1 撒哈拉起伏沙海 + 谷庙高台、缓降石阶与皇家参道
   // -------------------------------------------------------------------------
-  const desertSandMat = createMat('#cfa46a', {
-    roughness: 0.94,
-    bumpMap: ctx.textures.plasterBump,
-    bumpScale: 0.04,
+  const desertSandRaw = createMat('#d4a76c', { roughness: 0.96, metalness: 0 })
+  desertSandRaw.envMapIntensity = 0.32
+  const desertSandMat = applyPbrSet(desertSandRaw, 'sand', 48, 48, {
+    useDiffuse: true,
+    normalScale: 0.55,
   })
-  const causewayMat = applyPbrSet(
-    createMat('#dab57e', { roughness: 0.88, bumpMap: ctx.textures.darkStoneTex, bumpScale: 0.035 }),
-    'limestone',
-    14,
-    10,
-  )
+  const causewayRaw = createMat('#d8b480', { roughness: 0.96, metalness: 0 })
+  causewayRaw.envMapIntensity = 0.32
+  const causewayMat = applyPbrSet(causewayRaw, 'limestone', 14, 10, {
+    useDiffuse: true,
+    normalScale: 0.45,
+  })
 
   const openGround = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), desertSandMat)
   openGround.name = 'open-horizon-ground'
@@ -89,10 +95,20 @@ export function buildGizaCity(ctx: DioramaBuilderCtx) {
   }
   duneGeo.setAttribute('color', new THREE.BufferAttribute(dCol, 3))
   duneGeo.computeVertexNormals()
-  const duneMesh = new THREE.Mesh(
-    duneGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, flatShading: true }),
+  const duneMat = applyPbrSet(
+    new THREE.MeshStandardMaterial({
+      color: '#fff4e0',
+      vertexColors: true,
+      roughness: 0.95,
+      metalness: 0,
+      envMapIntensity: 0.34,
+    }),
+    'sand',
+    36,
+    30,
+    { useDiffuse: true, normalScale: 0.65 },
   )
+  const duneMesh = new THREE.Mesh(duneGeo, duneMat)
   duneMesh.position.set(0, -0.1, -60)
   dunes.add(duneMesh)
   g.add(dunes)
@@ -144,7 +160,7 @@ export function buildGizaCity(ctx: DioramaBuilderCtx) {
     }
   }
 
-  const bench = createParisianBench()
+  const bench = createRegionalSeating('giza')
   bench.position.set(5.4, TERRACE_Y, 12.2)
   bench.rotation.y = Math.PI
   g.add(bench)
@@ -203,17 +219,31 @@ export function buildGizaCity(ctx: DioramaBuilderCtx) {
     g.add(papyrus)
   }
 
-  // Date palms flanking the back/left edge of the Valley Temple oasis (framed cleanly inside viewport)
+  // Feathered Nile date palms & swaying oasis tussock grass flanking the Valley Temple oasis
   const palmSpecs: [number, number, number, number][] = [
-    [-21.5, -13.5, 7.6, 0.16],
-    [-16.2, -16.5, 6.8, -0.12],
-    [-23.5, -5.5, 7.2, 0.14],
-    [25.5, -18.0, 7.4, -0.12],
+    [-21.5, -13.5, 7.6, 11],
+    [-16.2, -16.5, 6.8, 23],
+    [-23.5, -5.5, 7.2, 37],
+    [-8.8, -14.2, 6.4, 51],
+    [25.5, -18.0, 7.4, 67],
   ]
-  for (const [px, pz, ph, lean] of palmSpecs) {
-    const palm = createDatePalm(palette, ph, lean)
+  for (const [px, pz, ph, seed] of palmSpecs) {
+    const palm = createFeatheredPalm(ph, seed)
     palm.position.set(px, 0, pz)
     g.add(palm)
+  }
+
+  const grassPatches: WindSwayPatch[] = []
+  for (const [gx, gz, count, radius, seed] of [
+    [-22.2, -10.8, 44, 3.6, 101],
+    [-7.2, -10.4, 38, 3.2, 202],
+    [-22.5, 0.8, 36, 3.0, 303],
+    [-14.5, -13.2, 42, 3.8, 404],
+  ] as [number, number, number, number, number][]) {
+    const patch = createTussockGrassPatch(count, radius, seed)
+    patch.position.set(gx, 0.02, gz)
+    g.add(patch)
+    grassPatches.push(patch)
   }
 
   // -------------------------------------------------------------------------
@@ -284,10 +314,11 @@ export function buildGizaCity(ctx: DioramaBuilderCtx) {
     dustGeo,
     new THREE.PointsMaterial({
       color: '#ffe2aa',
-      size: 0.3,
-      map: ctx.textures.glowHalo,
+      size: 0.28,
+      map: createSoftParticleTexture('dot'),
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.42,
+      alphaTest: 0.01,
       depthWrite: false,
     }),
   )
@@ -370,6 +401,9 @@ export function buildGizaCity(ctx: DioramaBuilderCtx) {
 
   ctx.addTick((t, dt) => {
     tickBirds(t)
+    for (const patch of grassPatches) {
+      patch.update(t)
+    }
     fireBoost = Math.max(0, fireBoost - dt * 0.4)
     sphinxFire.scale.setScalar(1 + Math.sin(t * 7.4) * 0.14 + fireBoost * 0.16)
     desertDust.position.x = Math.sin(t * 0.08) * 3.8

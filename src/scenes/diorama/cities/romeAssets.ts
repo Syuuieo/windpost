@@ -18,17 +18,25 @@ export function createRomePalette(textures: DioramaTextures): RomePalette {
   return {
     travertine: applyPbrSet(
       createMat('#d9c4a3', { roughness: 0.84, bumpMap: textures.darkStoneTex, bumpScale: 0.04 }),
-      'limestone',
+      'marble',
       3,
       3,
+      { useDiffuse: false, normalScale: 0.42 },
     ),
     tuffBrick: applyPbrSet(
       createMat('#8b6d56', { roughness: 0.9, map: textures.brickTex, bumpMap: textures.brickBump, bumpScale: 0.045 }),
       'cobble',
       3,
       2,
+      { useDiffuse: false, normalScale: 0.55 },
     ),
-    marble: createMat('#eae3d5', { roughness: 0.42, metalness: 0.06, bumpMap: textures.plasterBump, bumpScale: 0.02 }),
+    marble: applyPbrSet(
+      createMat('#eae3d5', { roughness: 0.42, metalness: 0.06, bumpMap: textures.plasterBump, bumpScale: 0.02 }),
+      'marble',
+      2,
+      2,
+      { useDiffuse: false, normalScale: 0.36 },
+    ),
     arenaSand: createMat('#cfa874', { roughness: 0.95, bumpMap: textures.plasterBump, bumpScale: 0.05 }),
     bronze: createMat('#8a6838', { roughness: 0.34, metalness: 0.78 }),
     darkIron: createMat('#2b2826', { roughness: 0.48, metalness: 0.7 }),
@@ -38,7 +46,7 @@ export function createRomePalette(textures: DioramaTextures): RomePalette {
 }
 
 /** Creates a shared 3D semicircular Roman arcade bay (piers + molded archivolt rim + curved voussoir arch extrude). */
-function createRomanArchBayGeometry(bayWidth: number, bayHeight: number, depth: number) {
+export function createRomanArchBayGeometry(bayWidth: number, bayHeight: number, depth: number) {
   const halfW = bayWidth * 0.5
   const archR = bayWidth * 0.33
   const springY = bayHeight - archR - 0.92
@@ -176,7 +184,7 @@ export function createColosseum(palette: RomePalette, glowTex: THREE.Texture) {
   const corbelGeo = new THREE.BoxGeometry(0.32, 0.62, 0.48)
   const velariumPoleGeo = new THREE.CylinderGeometry(0.08, 0.1, 2.35, 6)
   const lightBoxGeo = new THREE.BoxGeometry(2.6, 0.45, 0.85)
-  const radialVaultGeo = new THREE.BoxGeometry(0.9, 1.1, 5.8)
+  const radialVaultGeo = new THREE.BoxGeometry(0.9, 1.1, 4.6)
 
   for (let i = 0; i < BAYS; i += 1) {
     const a = (i / BAYS) * Math.PI * 2
@@ -192,7 +200,7 @@ export function createColosseum(palette: RomePalette, glowTex: THREE.Texture) {
     const z = Math.sin(midA) * OUTER_RZ
     const tx = -Math.sin(midA) * OUTER_RX
     const tz = Math.cos(midA) * OUTER_RZ
-    const rotY = Math.atan2(tx, tz) - Math.PI / 2
+    const rotY = Math.atan2(tx, tz) + Math.PI / 2
 
     const mx = Math.cos(midA) * MID_RX
     const mz = Math.sin(midA) * MID_RZ
@@ -249,7 +257,7 @@ export function createColosseum(palette: RomePalette, glowTex: THREE.Texture) {
         // Radial barrel-vault rib bridging outer facade to inner ring
         if (s < 2 && i % 2 === 0) {
           const rib = new THREE.Mesh(radialVaultGeo, palette.tuffBrick)
-          rib.position.set(colX, curY + th - 0.45, -3.0)
+          rib.position.set(colX, curY + th - 0.45, -2.7)
           bayGroup.add(rib)
         }
 
@@ -358,86 +366,241 @@ export function createColosseum(palette: RomePalette, glowTex: THREE.Texture) {
   }
 }
 
-/** 1:1 君士坦丁凯旋门 (Triple-bay Roman triumphal arch with projecting Corinthian columns, attic reliefs & warm torches). */
+/** 1:1 君士坦丁凯旋门 (Triple-bay Roman triumphal arch with ExtrudeGeometry arches, detached Corinthian columns, attic inscription frieze & +Z bronze torches). */
 export function createArchOfConstantine(palette: RomePalette, glowTex: THREE.Texture) {
   const arch = new THREE.Group()
   arch.name = 'rome-arch-of-constantine'
   const halos: THREE.Sprite[] = []
 
-  // Stepped marble plinth blocks framing center & side portals
-  const pierSpecs = [
-    [-6.6, 2.2],
-    [-3.1, 2.1],
-    [3.1, 2.1],
-    [6.6, 2.2],
-  ] as const
-  for (const [px, pw] of pierSpecs) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(pw, 9.4, 4.6), palette.marble)
-    pier.position.set(px, 4.7, 0)
-    arch.add(pier)
+  // Real ExtrudeGeometry triple Roman arch core
+  const archShape = new THREE.Shape()
+  archShape.moveTo(-8.1, 0)
+  archShape.lineTo(-6.1, 0)
+  archShape.lineTo(-6.1, 3.8)
+  archShape.absarc(-4.85, 3.8, 1.25, Math.PI, 0, true)
+  archShape.lineTo(-3.6, 0)
+  archShape.lineTo(-2.3, 0)
+  archShape.lineTo(-2.3, 5.2)
+  archShape.absarc(0, 5.2, 2.3, Math.PI, 0, true)
+  archShape.lineTo(2.3, 0)
+  archShape.lineTo(3.6, 0)
+  archShape.lineTo(3.6, 3.8)
+  archShape.absarc(4.85, 3.8, 1.25, Math.PI, 0, true)
+  archShape.lineTo(6.1, 0)
+  archShape.lineTo(8.1, 0)
+  archShape.lineTo(8.1, 9.4)
+  archShape.lineTo(-8.1, 9.4)
+  archShape.closePath()
 
-    for (const side of [-1, 1]) {
-      const ped = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.0, 0.95), palette.marble)
-      ped.position.set(px, 1.0, side * 2.55)
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 6.8, 12), palette.travertine)
-      col.position.set(px, 5.4, side * 2.55)
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.65, 0.95), palette.marble)
-      cap.position.set(px, 9.0, side * 2.55)
-      arch.add(ped, col, cap)
+  const coreDepth = 4.2
+  const coreGeo = new THREE.ExtrudeGeometry(archShape, {
+    depth: coreDepth,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+    curveSegments: 18,
+  })
+  coreGeo.translate(0, 0, -coreDepth * 0.5)
+  arch.add(new THREE.Mesh(coreGeo, palette.marble))
+
+  // Molded archivolt rings, keystones & roundel tondi on both +Z and -Z faces
+  const centerArchivoltGeo = new THREE.TorusGeometry(2.36, 0.14, 8, 22, Math.PI)
+  const sideArchivoltGeo = new THREE.TorusGeometry(1.31, 0.11, 8, 16, Math.PI)
+  const roundelGeo = new THREE.CylinderGeometry(0.68, 0.68, 0.16, 16)
+  for (const side of [-1, 1]) {
+    const faceZ = side * (coreDepth * 0.5 + 0.06)
+
+    const cArchivolt = new THREE.Mesh(centerArchivoltGeo, palette.travertine)
+    cArchivolt.position.set(0, 5.2, faceZ)
+    const cKeystone = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.68, 0.28), palette.travertine)
+    cKeystone.position.set(0, 7.62, faceZ + side * 0.04)
+    arch.add(cArchivolt, cKeystone)
+
+    for (const sx of [-4.85, 4.85]) {
+      const sArchivolt = new THREE.Mesh(sideArchivoltGeo, palette.travertine)
+      sArchivolt.position.set(sx, 3.8, faceZ)
+      const sKeystone = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.5, 0.24), palette.travertine)
+      sKeystone.position.set(sx, 5.16, faceZ + side * 0.04)
+      const tondo = new THREE.Mesh(roundelGeo, palette.travertine)
+      tondo.rotation.x = Math.PI / 2
+      tondo.position.set(sx, 6.9, faceZ + side * 0.03)
+      arch.add(sArchivolt, sKeystone, tondo)
     }
   }
 
-  // Central vaulted lintel + twin side arch lintels
-  const centerBridge = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.6, 4.6), palette.marble)
-  centerBridge.position.set(0, 8.1, 0)
-  const leftBridge = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.8, 4.6), palette.marble)
-  leftBridge.position.set(-4.85, 7.5, 0)
-  const rightBridge = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.8, 4.6), palette.marble)
-  rightBridge.position.set(4.85, 7.5, 0)
-  arch.add(centerBridge, leftBridge, rightBridge)
+  // Detached Corinthian columns on stepped pedestals + projecting entablature ressauts
+  const colXs = [-6.95, -2.95, 2.95, 6.95]
+  const pedBaseGeo = new THREE.BoxGeometry(1.26, 0.28, 1.08)
+  const pedDieGeo = new THREE.BoxGeometry(1.04, 1.68, 0.92)
+  const pedCapGeo = new THREE.BoxGeometry(1.22, 0.24, 1.04)
+  const shaftGeo = new THREE.CylinderGeometry(0.32, 0.38, 6.2, 14)
+  const capBellGeo = new THREE.CylinderGeometry(0.48, 0.32, 0.56, 12)
+  const capAbacusGeo = new THREE.BoxGeometry(0.98, 0.18, 0.98)
+  const ressautGeo = new THREE.BoxGeometry(1.28, 0.72, 0.96)
 
-  // Sculpted Attic story + inscribed travertine frieze + bronze cornice
-  const cornice = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.85, 5.4), palette.marble)
-  cornice.position.y = 9.75
-  const attic = new THREE.Mesh(new THREE.BoxGeometry(15.6, 4.0, 4.7), palette.travertine)
-  attic.position.y = 12.1
-  const topCrown = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.65, 5.2), palette.marble)
-  topCrown.position.y = 14.3
-  const plaque = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 4.9), palette.marble)
-  plaque.position.y = 12.2
-  arch.add(cornice, attic, topCrown, plaque)
+  for (const px of colXs) {
+    for (const side of [-1, 1]) {
+      const cz = side * 2.66
+      const pedBase = new THREE.Mesh(pedBaseGeo, palette.marble)
+      pedBase.position.set(px, 0.14, cz)
+      const pedDie = new THREE.Mesh(pedDieGeo, palette.travertine)
+      pedDie.position.set(px, 1.12, cz)
+      const pedCap = new THREE.Mesh(pedCapGeo, palette.marble)
+      pedCap.position.set(px, 2.08, cz)
+      const shaft = new THREE.Mesh(shaftGeo, palette.travertine)
+      shaft.position.set(px, 5.3, cz)
+      const capBell = new THREE.Mesh(capBellGeo, palette.marble)
+      capBell.position.set(px, 8.68, cz)
+      const capAbacus = new THREE.Mesh(capAbacusGeo, palette.marble)
+      capAbacus.position.set(px, 9.04, cz)
+      const ressaut = new THREE.Mesh(ressautGeo, palette.marble)
+      ressaut.position.set(px, 9.52, cz * 0.96)
+      arch.add(pedBase, pedDie, pedCap, shaft, capBell, capAbacus, ressaut)
+    }
+  }
 
-  // Torchlight sconces & warm bronze glow halos flanking central passage
-  for (const sx of [-3.6, 3.6]) {
-    const sconce = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.1, 0.55, 8), palette.torchGlow)
-    sconce.position.set(sx, 3.2, -2.4)
-    const halo = makeGlowSprite(glowTex, '#ffc46e', 4.6, 0.26)
-    halo.position.set(sx, 3.5, -2.5)
-    arch.add(sconce, halo)
+  // Sculpted Attic story + inscribed travertine frieze + bronze inscription bars + cornice
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.76, 5.2), palette.marble)
+  cornice.position.y = 9.78
+  const attic = new THREE.Mesh(new THREE.BoxGeometry(15.8, 3.8, 4.5), palette.travertine)
+  attic.position.y = 12.06
+  const topCrown = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.66, 5.0), palette.marble)
+  topCrown.position.y = 14.28
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(6.6, 2.35, 4.74), palette.marble)
+  plaque.position.y = 12.1
+  const friezeRecess = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.65, 4.82), palette.travertine)
+  friezeRecess.position.y = 12.1
+  arch.add(cornice, attic, topCrown, plaque, friezeRecess)
+
+  for (const iy of [11.65, 12.1, 12.55]) {
+    const inscrBar = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.14, 4.88), palette.bronze)
+    inscrBar.position.y = iy
+    arch.add(inscrBar)
+  }
+
+  // Bronze torches & sconces facing +Z toward the Via Sacra plaza
+  for (const sx of [-2.95, 2.95]) {
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.55), palette.bronze)
+    bracket.position.set(sx, 3.25, 2.45)
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.11, 0.48, 10), palette.bronze)
+    cup.position.set(sx, 3.48, 2.75)
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 8), palette.torchGlow)
+    flame.position.set(sx, 3.86, 2.75)
+    const halo = makeGlowSprite(glowTex, '#ffc46e', 4.8, 0.28)
+    halo.position.set(sx, 3.9, 2.86)
+    arch.add(bracket, cup, flame, halo)
     halos.push(halo)
   }
 
   return { arch, halos }
 }
 
-/** 1:1 罗马墨达苏丹斯锥形喷泉与倒影池框 (Meta Sudans ancient conical brick fountain surrounded by marble basin rim). */
+/** 1:1 罗马墨达苏丹斯锥形喷泉与倒影池框 (Meta Sudans weathered conical brick core with carved niches & stepped marble basin). */
 export function createMetaSudansFountain(palette: RomePalette, glowTex: THREE.Texture) {
   const grp = new THREE.Group()
   grp.name = 'rome-meta-sudans-fountain'
 
-  const baseRing = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 0.75, 24), palette.marble)
-  baseRing.position.y = 0.2
-  const brickCone = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.35, 5.4, 18), palette.tuffBrick)
-  brickCone.position.y = 2.9
-  const crown = new THREE.Mesh(new THREE.SphereGeometry(1.05, 12, 8), palette.travertine)
-  crown.position.y = 5.65
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), palette.torchGlow)
-  orb.position.y = 6.2
+  // Stepped circular marble basin (outer plinth + molded rim + inner floor)
+  const basinPts = [
+    new THREE.Vector2(2.3, 0.0),
+    new THREE.Vector2(4.65, 0.0),
+    new THREE.Vector2(4.65, 0.22),
+    new THREE.Vector2(4.38, 0.22),
+    new THREE.Vector2(4.38, 0.68),
+    new THREE.Vector2(4.12, 0.72),
+    new THREE.Vector2(4.06, 0.22),
+    new THREE.Vector2(2.3, 0.22),
+  ]
+  const basin = new THREE.Mesh(new THREE.LatheGeometry(basinPts, 28), palette.marble)
+  grp.add(basin)
+
+  // Weathered Roman brick conical core (LatheGeometry with stepped brick courses)
+  const corePts = [
+    new THREE.Vector2(2.38, 0.2),
+    new THREE.Vector2(2.22, 1.25),
+    new THREE.Vector2(2.05, 1.35),
+    new THREE.Vector2(1.75, 2.75),
+    new THREE.Vector2(1.58, 2.85),
+    new THREE.Vector2(1.24, 4.35),
+    new THREE.Vector2(1.06, 5.45),
+    new THREE.Vector2(0.0, 5.45),
+  ]
+  const brickCone = new THREE.Mesh(new THREE.LatheGeometry(corePts, 20), palette.tuffBrick)
+  grp.add(brickCone)
+
+  // 6 carved travertine vertical ribs framing recessed water-channel niches
+  const ribGeo = new THREE.BoxGeometry(0.32, 2.5, 0.36)
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2
+    const rib = new THREE.Mesh(ribGeo, palette.travertine)
+    rib.position.set(Math.cos(a) * 2.08, 1.45, Math.sin(a) * 2.08)
+    rib.rotation.y = -a
+    rib.rotation.z = 0.16
+    grp.add(rib)
+  }
+
+  // Travertine collar ring, carved finial bowl & glowing water-crest orb
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(1.24, 1.34, 0.42, 18), palette.travertine)
+  collar.position.y = 5.55
+  const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.55, 0.48, 16), palette.marble)
+  finial.position.y = 5.95
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), palette.torchGlow)
+  orb.position.y = 6.38
   const halo = makeGlowSprite(glowTex, '#ffd188', 6.5, 0.24)
-  halo.position.y = 5.9
-  grp.add(baseRing, brickCone, crown, orb, halo)
+  halo.position.y = 6.15
+  grp.add(collar, finial, orb, halo)
 
   return { fountain: grp, orb, halo }
+}
+
+/** 1:1 古罗马青铜三脚火盆 (Roman bronze tripod brazier on stepped stone plinth with glowing embers). */
+export function createRomanBronzeBrazier(palette: RomePalette, glowTex: THREE.Texture) {
+  const brazier = new THREE.Group()
+  brazier.name = 'rome-bronze-brazier'
+
+  const plinthBase = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.26, 0.96), palette.travertine)
+  plinthBase.position.y = 0.13
+  const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.18, 0.76), palette.marble)
+  plinthCap.position.y = 0.35
+  brazier.add(plinthBase, plinthCap)
+
+  const legGeo = new THREE.CylinderGeometry(0.045, 0.06, 1.25, 8)
+  const pawGeo = new THREE.BoxGeometry(0.14, 0.08, 0.18)
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i / 3) * Math.PI * 2
+    const leg = new THREE.Mesh(legGeo, palette.bronze)
+    leg.position.set(Math.cos(a) * 0.24, 1.02, Math.sin(a) * 0.24)
+    leg.rotation.set(Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12)
+    const paw = new THREE.Mesh(pawGeo, palette.bronze)
+    paw.position.set(Math.cos(a) * 0.3, 0.48, Math.sin(a) * 0.3)
+    paw.rotation.y = -a
+    brazier.add(leg, paw)
+  }
+
+  const stretcher = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.032, 6, 14), palette.bronze)
+  stretcher.rotation.x = Math.PI / 2
+  stretcher.position.y = 0.92
+  brazier.add(stretcher)
+
+  const bowlPts = [
+    new THREE.Vector2(0.0, 1.48),
+    new THREE.Vector2(0.28, 1.52),
+    new THREE.Vector2(0.42, 1.72),
+    new THREE.Vector2(0.48, 1.84),
+    new THREE.Vector2(0.42, 1.86),
+    new THREE.Vector2(0.32, 1.7),
+    new THREE.Vector2(0.0, 1.66),
+  ]
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry(bowlPts, 16), palette.bronze)
+  const embers = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), palette.torchGlow)
+  embers.scale.set(1, 0.65, 1)
+  embers.position.y = 1.78
+  const halo = makeGlowSprite(glowTex, '#ffbe66', 3.6, 0.34)
+  halo.position.y = 2.05
+  brazier.add(bowl, embers, halo)
+
+  return brazier
 }
 
 /** 1:1 罗马伞松 (Mediterranean Pinus pinea umbrella stone pine with tall reddish trunk & wide flat layered canopy). */

@@ -15,18 +15,30 @@ export interface TajPalette {
 
 export function createTajPalette(textures: DioramaTextures): TajPalette {
   return {
-    marble: createMat('#dfd0bf', {
-      roughness: 0.48,
-      metalness: 0.02,
-      bumpMap: textures.plasterBump,
-      bumpScale: 0.015,
-    }),
-    marbleTrim: createMat('#bfae99', {
-      roughness: 0.55,
-      metalness: 0.05,
-      bumpMap: textures.plasterBump,
-      bumpScale: 0.025,
-    }),
+    marble: applyPbrSet(
+      createMat('#f2eae0', {
+        roughness: 0.42,
+        metalness: 0.02,
+        bumpMap: textures.plasterBump,
+        bumpScale: 0.015,
+      }),
+      'marble',
+      3,
+      3,
+      { useDiffuse: true, normalScale: 0.35 },
+    ),
+    marbleTrim: applyPbrSet(
+      createMat('#d4c5b4', {
+        roughness: 0.48,
+        metalness: 0.04,
+        bumpMap: textures.plasterBump,
+        bumpScale: 0.025,
+      }),
+      'marble',
+      2,
+      2,
+      { useDiffuse: true, normalScale: 0.4 },
+    ),
     sandstone: applyPbrSet(
       createMat('#9c4a38', {
         roughness: 0.82,
@@ -37,9 +49,10 @@ export function createTajPalette(textures: DioramaTextures): TajPalette {
       'cobble',
       4,
       3,
+      { useDiffuse: false, normalScale: 0.45 },
     ),
     brass: createMat('#ebb95a', { roughness: 0.24, metalness: 0.85, emissive: '#a67222', emissiveIntensity: 0.2 }),
-    darkRecess: createMat('#3d322c', { roughness: 0.88 }),
+    darkRecess: createMat('#261e1a', { roughness: 0.92 }),
     warmGlow: createMat('#ffe0ab', { emissive: '#ffa44a', emissiveIntensity: 0.52, roughness: 0.36 }),
     diyaGlow: createMat('#ffd98c', { emissive: '#ff9632', emissiveIntensity: 0.85, roughness: 0.3 }),
   }
@@ -371,4 +384,121 @@ export function createYamunaSkiff(palette: TajPalette, glowTex: THREE.Texture) {
 
   boat.add(hull, deck, canopy, lamp, wake)
   return { boat, wake }
+}
+
+/** 3D Mughal Charbagh rose & marigold parterre cluster bed with trimmed boxwood border. */
+export function createMughalParterreBed(length = 5.4, seed = 1): THREE.Group {
+  const grp = new THREE.Group()
+  grp.name = 'mughal-parterre-bed'
+
+  let s = (Math.floor(seed * 9301 + 49297) >>> 0) || 1
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
+  }
+
+  const hedgeMat = createMat('#2b4a29', { roughness: 0.9 })
+  const soilMat = createMat('#4a382b', { roughness: 0.95 })
+
+  const borderW = 2.2
+  const wallT = 0.28
+  const wallH = 0.56
+  for (const sx of [-1, 1]) {
+    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, length), hedgeMat)
+    sideWall.position.set(sx * (borderW * 0.5 - wallT * 0.5), wallH * 0.5, 0)
+    grp.add(sideWall)
+  }
+  for (const sz of [-1, 1]) {
+    const endWall = new THREE.Mesh(new THREE.BoxGeometry(borderW, wallH, wallT), hedgeMat)
+    endWall.position.set(0, wallH * 0.5, sz * (length * 0.5 - wallT * 0.5))
+    grp.add(endWall)
+  }
+
+  const soil = new THREE.Mesh(new THREE.BoxGeometry(borderW - wallT * 1.8, 0.36, length - wallT * 1.8), soilMat)
+  soil.position.y = 0.18
+  grp.add(soil)
+
+  // Leafy foliage mounds inside the parterre
+  const bushCount = 16
+  const bushGeo = new THREE.IcosahedronGeometry(0.24, 1)
+  const bushMat = createMat('#ffffff', { roughness: 0.86 })
+  const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount)
+  const bushColors = ['#32592f', '#3d6b38', '#487a40']
+  const dummy = new THREE.Object3D()
+  const col = new THREE.Color()
+
+  for (let i = 0; i < bushCount; i += 1) {
+    const lx = (rand() - 0.5) * (borderW - 0.72)
+    const lz = (rand() - 0.5) * (length - 0.72)
+    const sc = 0.78 + rand() * 0.48
+    dummy.position.set(lx, 0.4 + rand() * 0.08, lz)
+    dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4)
+    dummy.scale.set(sc * 1.1, sc * 0.72, sc * 1.1)
+    dummy.updateMatrix()
+    bushes.setMatrixAt(i, dummy.matrix)
+    col.set(bushColors[i % bushColors.length])
+    bushes.setColorAt(i, col)
+  }
+  bushes.instanceMatrix.needsUpdate = true
+  if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true
+  grp.add(bushes)
+
+  // 3D Rose & Marigold blossom clusters
+  const flowerCount = 34
+  const flowerGeo = new THREE.DodecahedronGeometry(0.11, 0)
+  const flowerMat = createMat('#ffffff', { roughness: 0.72 })
+  const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount)
+  const roseMarigoldPalette = ['#c94865', '#e0647f', '#b03452', '#e88b25', '#f2aa36', '#d66f18']
+
+  for (let i = 0; i < flowerCount; i += 1) {
+    const lx = (rand() - 0.5) * (borderW - 0.65)
+    const lz = (rand() - 0.5) * (length - 0.65)
+    const sc = 0.75 + rand() * 0.55
+    dummy.position.set(lx, 0.54 + rand() * 0.16, lz)
+    dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI)
+    dummy.scale.set(sc, sc * 0.88, sc)
+    dummy.updateMatrix()
+    flowers.setMatrixAt(i, dummy.matrix)
+    col.set(roseMarigoldPalette[i % roseMarigoldPalette.length])
+    flowers.setColorAt(i, col)
+  }
+  flowers.instanceMatrix.needsUpdate = true
+  if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true
+  grp.add(flowers)
+
+  return grp
+}
+
+/** Distant Yamuna riverbank Mughal sandstone & marble-domed pavilion silhouette (Mehtab Bagh / Agra Fort style). */
+export function createRiverbankMughalPavilion(palette: TajPalette, scale = 1): THREE.Group {
+  const grp = new THREE.Group()
+  grp.name = 'yamuna-riverbank-pavilion'
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(16 * scale, 2.4 * scale, 12 * scale), palette.sandstone)
+  plinth.position.y = 1.2 * scale
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(13.2 * scale, 5.2 * scale, 9.6 * scale), palette.sandstone)
+  hall.position.y = 5.0 * scale
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(14.0 * scale, 0.65 * scale, 10.4 * scale), palette.marbleTrim)
+  cornice.position.y = 7.9 * scale
+  grp.add(plinth, hall, cornice)
+
+  // Three recessed arched bays facing the river
+  for (const ax of [-4.0, 0, 4.0]) {
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(2.3 * scale, 3.6 * scale, 0.5 * scale), palette.darkRecess)
+    arch.position.set(ax * scale, 4.4 * scale, 4.75 * scale)
+    grp.add(arch)
+  }
+
+  // Central white marble onion dome + two flanking octagonal chhatri cupolas
+  const mainDome = createOnionDome(3.4 * scale, 6.2 * scale, palette.marble, palette.brass)
+  mainDome.position.y = 8.2 * scale
+  grp.add(mainDome)
+
+  for (const cx of [-5.2, 5.2]) {
+    const turret = createChhatri(1.35 * scale, 2.1 * scale, palette)
+    turret.position.set(cx * scale, 8.2 * scale, 0)
+    grp.add(turret)
+  }
+
+  return grp
 }
