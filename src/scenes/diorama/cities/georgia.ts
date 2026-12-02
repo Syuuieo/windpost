@@ -6,10 +6,13 @@ import {
   buildContinuousRailing,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
 import { createShoreReedClump } from './daliAssets'
+import { createLayeredCedar, createRegionalSeating } from './foliageKit'
 import {
+  createBasaltOutcrop,
   createColossalSword,
   createGeorgiaPalette,
   createGeorgianCrossPillar,
@@ -17,8 +20,6 @@ import {
   createSwordTwinPeaks,
   createTrinitySanctuary,
 } from './georgiaAssets'
-import { createKyotoCedar } from './kyotoAssets'
-import { createParisianBench } from './parisAssets'
 
 /**
  * 格鲁吉亚 · 圣剑双峰（1:1 原生米制高加索重构）：
@@ -112,7 +113,7 @@ export function buildGeorgiaCity(ctx: DioramaBuilderCtx) {
   crossPillar.position.set(-7.5, PROMENADE_Y, 9.2)
   g.add(crossPillar)
 
-  const bench = createParisianBench()
+  const bench = createRegionalSeating('caucasus')
   bench.position.set(3.2, PROMENADE_Y, 9.8)
   bench.rotation.y = Math.PI
   g.add(bench)
@@ -193,12 +194,21 @@ export function buildGeorgiaCity(ctx: DioramaBuilderCtx) {
   const { massif: twinPeaks, peakHalo } = createSwordTwinPeaks(ctx.textures.glowHalo)
   g.add(twinPeaks)
 
-  // Didgori Monument: 15 colossal bronze-steel broadswords plunged across the central ridge & flanks!
+  // Didgori Monument: 15 colossal bronze-steel broadswords plunged into rugged basalt rock outcrops!
   const swordGroup = new THREE.Group()
   swordGroup.name = 'georgia-didgori-sword-field'
-  const swordMound = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 13.5, 1.6, 20), palette.granite)
-  swordMound.position.set(-2, 0.8, -36)
-  swordGroup.add(swordMound)
+  const mainOutcrop = createBasaltOutcrop(palette, 12.5, 2.6, 7)
+  mainOutcrop.position.set(-2, 0.25, -36)
+  swordGroup.add(mainOutcrop)
+  for (const [ox, oz, orad, oh, oseed] of [
+    [-16, -48, 5.2, 2.1, 13],
+    [10, -49, 4.8, 1.9, 23],
+    [-4, -60, 5.8, 2.2, 31],
+  ] as [number, number, number, number, number][]) {
+    const flankOutcrop = createBasaltOutcrop(palette, orad, oh, oseed)
+    flankOutcrop.position.set(ox, Math.max(0.1, sampleValleyY(ox, oz) - 0.35), oz)
+    swordGroup.add(flankOutcrop)
+  }
 
   const swordHalos: THREE.Sprite[] = []
   const swordRuneMats: THREE.MeshStandardMaterial[] = []
@@ -237,7 +247,7 @@ export function buildGeorgiaCity(ctx: DioramaBuilderCtx) {
     [-58, -24, 12.0], [46, -24, 11.8], [6, -74, 13.2], [-36, -72, 13.6], [28, -68, 12.4],
   ]
   pinePositions.forEach(([cx, cz, ch], idx) => {
-    const tree = createKyotoCedar(ch, idx)
+    const tree = createLayeredCedar(ch, idx % 2 === 0, idx + 1)
     tree.position.set(cx, Math.max(0, sampleValleyY(cx, cz)) - 0.15, cz)
     g.add(tree)
   })
@@ -258,10 +268,10 @@ export function buildGeorgiaCity(ctx: DioramaBuilderCtx) {
     moteGeo,
     new THREE.PointsMaterial({
       color: '#ffe8d8',
-      size: 0.3,
-      map: ctx.textures.glowHalo,
+      size: 0.34,
+      map: createSoftParticleTexture('snow'),
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.62,
       depthWrite: false,
     }),
   )

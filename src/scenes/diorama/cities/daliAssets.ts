@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { createMat, makeGlowSprite } from '../materials'
+import { applyPbrSet } from '../pbrMaterials'
+import type { DioramaTextures } from '../types'
 
 /** Builds a dense-eave square or octagonal Chongsheng Pagoda with overhanging slate tiers & warm arched niches. */
 function buildDenseEavePagoda(
@@ -76,14 +78,41 @@ function buildDenseEavePagoda(
 }
 
 /** 崇圣寺三塔: 16-tier square Qianxun Pagoda + twin 10-tier octagonal side pagodas on stone temple stairs. */
-export function createChongshengThreePagodas() {
+export function createChongshengThreePagodas(textures?: DioramaTextures) {
   const group = new THREE.Group()
   group.name = 'chongsheng-three-pagodas'
   group.userData.heightsMeters = [56, 36, 36]
 
-  const wallMat = createMat('#e5e0d4', { roughness: 0.86 })
-  const roofMat = createMat('#343f46', { roughness: 0.72 })
-  const stoneMat = createMat('#697178', { roughness: 0.88 })
+  const wallMat = applyPbrSet(
+    createMat('#e5e0d4', {
+      roughness: 0.86,
+      ...(textures ? { bumpMap: textures.plasterBump, bumpScale: 0.03 } : {}),
+    }),
+    'limestone',
+    2,
+    4,
+    { useDiffuse: false, normalScale: 0.5 },
+  )
+  const roofMat = applyPbrSet(
+    createMat('#343f46', {
+      roughness: 0.72,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.035 } : {}),
+    }),
+    'slate',
+    2,
+    2,
+    { useDiffuse: false, normalScale: 0.55 },
+  )
+  const stoneMat = applyPbrSet(
+    createMat('#697178', {
+      roughness: 0.88,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.04 } : {}),
+    }),
+    'limestone',
+    3,
+    2,
+    { useDiffuse: false, normalScale: 0.55 },
+  )
   const goldMat = createMat('#e0b660', { roughness: 0.28, metalness: 0.78 })
   const nicheMat = createMat('#ffd386', { emissive: '#ffaa44', emissiveIntensity: 0.85 })
 
@@ -111,20 +140,65 @@ export function createChongshengThreePagodas() {
 /** High-detail Bai "Three-Wing & Screen-Wall" (三坊一照壁) courtyard with timber balcony, painted eaves & red lanterns. */
 export function createOrnateBaiCourtyard(
   glowTex: THREE.Texture,
-  opts: { width?: number; depth?: number; lanternMat?: THREE.MeshStandardMaterial } = {},
+  opts: {
+    width?: number
+    depth?: number
+    lanternMat?: THREE.MeshStandardMaterial
+    textures?: DioramaTextures
+  } = {},
 ): THREE.Group {
   const width = opts.width ?? 15
   const depth = opts.depth ?? 12
+  const textures = opts.textures
   const group = new THREE.Group()
   group.name = 'bai-sanfang-yizhaobi'
 
-  const wallMat = createMat('#ece8de', { roughness: 0.88 })
-  const trimMat = createMat('#7a8488', { roughness: 0.82 })
-  const roofMat = createMat('#344248', { roughness: 0.72 })
-  const woodMat = createMat('#5a3924', { roughness: 0.78 })
+  const wallMat = applyPbrSet(
+    createMat('#ece8de', {
+      roughness: 0.88,
+      ...(textures ? { bumpMap: textures.plasterBump, bumpScale: 0.03 } : {}),
+    }),
+    'limestone',
+    2,
+    2,
+    { useDiffuse: false, normalScale: 0.45 },
+  )
+  const trimMat = applyPbrSet(
+    createMat('#7a8488', {
+      roughness: 0.82,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.03 } : {}),
+    }),
+    'slate',
+    2,
+    1,
+    { useDiffuse: false, normalScale: 0.4 },
+  )
+  const roofMat = applyPbrSet(
+    createMat('#344248', {
+      roughness: 0.72,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.035 } : {}),
+    }),
+    'slate',
+    3,
+    2,
+    { useDiffuse: false, normalScale: 0.55 },
+  )
+  const woodMat = createMat('#5a3924', {
+    roughness: 0.78,
+    ...(textures ? { bumpMap: textures.weatheredWoodTex, bumpScale: 0.035 } : {}),
+  })
   const latticeMat = createMat('#ffd994', { emissive: '#ffaa44', emissiveIntensity: 0.82 })
   const lanternMat = opts.lanternMat ?? createMat('#ff5d38', { emissive: '#ff3f1f', emissiveIntensity: 1.0 })
-  const pavingMat = createMat('#676d68', { roughness: 0.9 })
+  const pavingMat = applyPbrSet(
+    createMat('#676d68', {
+      roughness: 0.9,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.04 } : {}),
+    }),
+    'limestone',
+    3,
+    3,
+    { useDiffuse: false, normalScale: 0.5 },
+  )
 
   const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), pavingMat)
   floor.position.set(0, 0.08, depth / 2)
@@ -198,12 +272,33 @@ export function createOrnateBaiCourtyard(
 }
 
 /** Lakeside Bai Double-Eave Octagonal Tea Pavilion (洱海望月水榭). */
-export function createErhaiPavilion(glowTex: THREE.Texture) {
+export function createErhaiPavilion(glowTex: THREE.Texture, textures?: DioramaTextures) {
   const pav = new THREE.Group()
   pav.name = 'erhai-octagonal-pavilion'
-  const woodMat = createMat('#5e3824', { roughness: 0.78 })
-  const roofMat = createMat('#2f3d44', { roughness: 0.7 })
-  const stoneMat = createMat('#8a908d', { roughness: 0.88 })
+  const woodMat = createMat('#5e3824', {
+    roughness: 0.78,
+    ...(textures ? { bumpMap: textures.weatheredWoodTex, bumpScale: 0.035 } : {}),
+  })
+  const roofMat = applyPbrSet(
+    createMat('#2f3d44', {
+      roughness: 0.7,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.035 } : {}),
+    }),
+    'slate',
+    3,
+    2,
+    { useDiffuse: false, normalScale: 0.55 },
+  )
+  const stoneMat = applyPbrSet(
+    createMat('#8a908d', {
+      roughness: 0.88,
+      ...(textures ? { bumpMap: textures.darkStoneTex, bumpScale: 0.04 } : {}),
+    }),
+    'limestone',
+    2,
+    1,
+    { useDiffuse: false, normalScale: 0.5 },
+  )
   const goldMat = createMat('#dfba6c', { roughness: 0.3, metalness: 0.72 })
   const lanternMat = createMat('#ff944d', { emissive: '#ff6f28', emissiveIntensity: 0.95 })
 

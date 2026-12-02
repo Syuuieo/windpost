@@ -14,15 +14,15 @@ export function srgb(hex: number): Col {
 }
 
 export const PALETTE = {
-  ivory: srgb(0xd9d6cf),
-  ivoryBright: srgb(0xe7e5df),
-  ivoryShade: srgb(0xc0bcb3),
-  ironShadow: srgb(0x8b877f),
-  crevice: srgb(0x6b675f),
+  ivory: srgb(0x8a7460),
+  ivoryBright: srgb(0x9e8772),
+  ivoryShade: srgb(0x6f5b4a),
+  ironShadow: srgb(0x574638),
+  crevice: srgb(0x423429),
   stone: srgb(0xdedbd5),
   stoneShadow: srgb(0xcdc9c4),
   glass: srgb(0xb6c0c3),
-  darkMetal: srgb(0x86817a),
+  darkMetal: srgb(0x5c4b3d),
 } as const;
 
 const _e1 = new THREE.Vector3();

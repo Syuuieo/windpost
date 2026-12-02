@@ -7,6 +7,7 @@ import {
   buildContinuousRailing,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
 import {
@@ -59,7 +60,7 @@ function addBox(
   return mesh
 }
 
-/** 178k-triangle MIT Eiffel Tower asset scaled to 42 m with warm beacon & halo. */
+/** 178k-triangle MIT Eiffel Tower asset scaled to 42 m with warm beacon, halo & champagne twinkles. */
 function createEiffelTower(glowTexture: THREE.Texture) {
   const tower = new THREE.Group()
   tower.name = 'eiffel-tower-42m'
@@ -85,7 +86,85 @@ function createEiffelTower(glowTexture: THREE.Texture) {
   const halo = makeGlowSprite(glowTexture, '#ffdf9c', 7.2, 0.65)
   halo.position.y = TOWER_HEIGHT - 0.4
   tower.add(halo)
-  return { tower, beacon, beaconMaterial, halo }
+
+  // Champagne twinkle star-points distributed across the Eiffel lattice
+  const starCount = 240
+  const positions = new Float32Array(starCount * 3)
+  const colors = new Float32Array(starCount * 3)
+  const phases = new Float32Array(starCount)
+  const speeds = new Float32Array(starCount)
+  const baseColor = new THREE.Color('#fff0c2')
+
+  const halfWidthAtY = (y: number): number => {
+    if (y < 10.2) return THREE.MathUtils.lerp(9.8, 5.1, (y - 2.0) / 8.2)
+    if (y < 18.8) return THREE.MathUtils.lerp(4.75, 2.35, (y - 10.2) / 8.6)
+    return THREE.MathUtils.lerp(2.0, 0.56, Math.min(1, (y - 18.8) / 19.2))
+  }
+
+  for (let i = 0; i < starCount; i += 1) {
+    const hHash = ((i * 73 + 19) % 240) / 240
+    const uHash = ((i * 137 + 43) % 100) / 100
+    const y = 2.4 + Math.pow(hHash, 0.85) * 35.6
+    const hw = halfWidthAtY(y)
+    const u = (uHash * 2 - 1) * hw * 0.88
+    const side = i % 4
+    let x = 0
+    let z = 0
+    if (side === 0) {
+      x = u
+      z = hw
+    } else if (side === 1) {
+      x = u
+      z = -hw
+    } else if (side === 2) {
+      x = hw
+      z = u
+    } else {
+      x = -hw
+      z = u
+    }
+    positions[i * 3] = x
+    positions[i * 3 + 1] = y
+    positions[i * 3 + 2] = z
+    colors[i * 3] = baseColor.r
+    colors[i * 3 + 1] = baseColor.g
+    colors[i * 3 + 2] = baseColor.b
+    phases[i] = ((i * 59) % 628) / 100
+    speeds[i] = 3.6 + ((i * 29) % 45) / 10
+  }
+
+  const twinkleGeo = new THREE.BufferGeometry()
+  twinkleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  const colorAttr = new THREE.BufferAttribute(colors, 3)
+  twinkleGeo.setAttribute('color', colorAttr)
+
+  const twinkleMat = new THREE.PointsMaterial({
+    map: createSoftParticleTexture('dot'),
+    size: 0.78,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  })
+  const twinklePoints = new THREE.Points(twinkleGeo, twinkleMat)
+  twinklePoints.name = 'eiffel-champagne-twinkles'
+  twinklePoints.visible = false
+  tower.add(twinklePoints)
+
+  const tickTwinkles = (time: number) => {
+    for (let i = 0; i < starCount; i += 1) {
+      const wave = 0.5 + 0.5 * Math.sin(time * speeds[i] + phases[i])
+      const sparkle = 0.2 + 0.8 * Math.pow(wave, 4)
+      colors[i * 3] = baseColor.r * sparkle
+      colors[i * 3 + 1] = baseColor.g * sparkle
+      colors[i * 3 + 2] = baseColor.b * sparkle
+    }
+    colorAttr.needsUpdate = true
+  }
+
+  return { tower, beacon, beaconMaterial, halo, twinklePoints, twinkleMat, tickTwinkles }
 }
 
 function createGlassRoofBoat(glowTexture: THREE.Texture) {
@@ -160,15 +239,23 @@ function createThreeArchBridge(
     )
   }
 
-  // Three decorative arch rings under the deck
-  for (const archZ of [-10.5, 0, 10.5]) {
+  // Three decorative arch rings under the deck (DoubleSide prevents underside backface culling)
+  const archMaterial = stoneMaterial.clone()
+  archMaterial.side = THREE.DoubleSide
+  const archSpecs: Array<{ z: number; radius: number; y: number }> = [
+    { z: -13.2, radius: 2.6, y: WATER_Y - 0.05 },
+    { z: 0, radius: 3.8, y: WATER_Y - 1.25 },
+    { z: 13.2, radius: 2.6, y: WATER_Y - 0.05 },
+  ]
+  for (const spec of archSpecs) {
     const arch = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.4, 4.4, BRIDGE_HALF_WIDTH * 2 - 0.4, 16, 1, true, 0, Math.PI),
-      stoneMaterial,
+      new THREE.CylinderGeometry(spec.radius, spec.radius, BRIDGE_HALF_WIDTH * 2 - 0.4, 24, 1, true, 0, Math.PI),
+      archMaterial,
     )
     arch.rotation.z = Math.PI / 2
-    arch.rotation.x = Math.PI / 2
-    arch.position.set(0, BRIDGE_DECK_Y - 3.6, archZ)
+    arch.position.set(0, spec.y, spec.z)
+    arch.castShadow = true
+    arch.receiveShadow = true
     bridge.add(arch)
   }
 
@@ -445,15 +532,38 @@ export function buildParisCity(ctx: DioramaBuilderCtx) {
     g.add(farBldg)
   }
 
-  // 8. Distant Parisian Mansard Skyline Horizon on land (replaces giant grey boxes in water)
+  // 8. Distant Parisian Mansard Skyline Horizon on land
   const horizon = new THREE.Group()
   horizon.name = 'horizon-skyline'
   horizon.userData.horizonVariant = 'paris'
-  const skylineMat = createMat('#343245', { roughness: 0.94, metalness: 0.02 })
+  const skylineMat = new THREE.MeshStandardMaterial({
+    color: '#544e61',
+    map: textures.facadeMap,
+    emissive: new THREE.Color('#ffbe70'),
+    emissiveMap: textures.facadeEmissive,
+    emissiveIntensity: 0.45,
+    roughness: 0.9,
+    metalness: 0.04,
+  })
+  const skylineMansardMat = createMat('#252838', { roughness: 0.78, metalness: 0.14 })
+  const skylineMansardGeo = new THREE.CylinderGeometry(Math.SQRT1_2 * 0.82, Math.SQRT1_2, 1, 4)
+  skylineMansardGeo.rotateY(Math.PI / 4)
   for (let i = -6; i <= 6; i += 1) {
     const h = 15 + ((Math.abs(i) * 7) % 9)
-    addBox(horizon, [22, h, 14], [i * 26, PROMENADE_Y + h / 2, -138], skylineMat)
-    addBox(horizon, [22, h - 2, 14], [i * 26 + 10, PROMENADE_Y + (h - 2) / 2, 118], skylineMat)
+    const northX = i * 26
+    addBox(horizon, [22, h, 14], [northX, PROMENADE_Y + h / 2, -138], skylineMat)
+    const northRoof = new THREE.Mesh(skylineMansardGeo, skylineMansardMat)
+    northRoof.scale.set(22.5, 3.2, 14.5)
+    northRoof.position.set(northX, PROMENADE_Y + h + 1.6, -138)
+    horizon.add(northRoof)
+
+    const southH = h - 2
+    const southX = i * 26 + 10
+    addBox(horizon, [22, southH, 14], [southX, PROMENADE_Y + southH / 2, 118], skylineMat)
+    const southRoof = new THREE.Mesh(skylineMansardGeo, skylineMansardMat)
+    southRoof.scale.set(22.5, 3.0, 14.5)
+    southRoof.position.set(southX, PROMENADE_Y + southH + 1.5, 118)
+    horizon.add(southRoof)
   }
   g.add(horizon)
 
@@ -472,6 +582,8 @@ export function buildParisCity(ctx: DioramaBuilderCtx) {
     towerLit = true
     tower.beaconMaterial.emissiveIntensity = 2.8
     tower.halo.material.opacity = 0.92
+    tower.twinklePoints.visible = true
+    tower.twinkleMat.opacity = 0.96
     materials.glass.emissiveIntensity = 1.15
   }
   const igniteBridge = () => {
@@ -582,7 +694,10 @@ export function buildParisCity(ctx: DioramaBuilderCtx) {
     boat.boat.rotation.z = Math.sin(time * 1.1) * 0.012
     wakeBoost = Math.max(0, wakeBoost - delta * 0.25)
     boat.wakeGlow.material.opacity = (boatLit ? 0.28 : 0.12) + wakeBoost * 0.2
-    if (towerLit) tower.beaconMaterial.emissiveIntensity = 2.8 + Math.sin(time * 3.2) * 0.45
+    if (towerLit) {
+      tower.beaconMaterial.emissiveIntensity = 2.8 + Math.sin(time * 3.2) * 0.45
+      tower.tickTwinkles(time)
+    }
     if (bridgeLit) {
       for (const m of lampMats) m.emissiveIntensity = 2.3 + Math.sin(time * 1.8) * 0.15
     }

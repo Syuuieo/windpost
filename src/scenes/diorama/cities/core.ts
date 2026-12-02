@@ -3,10 +3,11 @@ import {
   buildForegroundDeck,
   buildSculptedPlinth,
   createMat,
-  createMiniPerson,
   enableShadows,
   makeGlowSprite,
 } from '../materials'
+import { WORLD_SCALE } from '../../DioramaWorld'
+import { createSoftParticleTexture } from './cityKit'
 import { createPainterlyTextures } from '../../../engine/fx/painterlySky'
 import type { DioramaBuilderCtx } from '../types'
 
@@ -16,6 +17,198 @@ function createSeededRand(seedInit: number) {
     seed = (seed * 16807) % 2147483647
     return (seed - 1) / 2147483646
   }
+}
+
+/** 生成钛金耐压舱壁的铆接装甲板法线与粗糙度贴图（无 DOM 环境自动回退为 null）。 */
+function createTitaniumHullTextures(): {
+  normalMap: THREE.CanvasTexture
+  roughnessMap: THREE.CanvasTexture
+} | null {
+  if (typeof document === 'undefined') return null
+  const size = 256
+  const height = new Float32Array(size * size)
+  const rough = new Float32Array(size * size)
+
+  const cols = 4
+  const rows = 4
+  const cellW = size / cols
+  const cellH = size / rows
+
+  for (let y = 0; y < size; y += 1) {
+    const row = Math.floor(y / cellH)
+    const ly = y - row * cellH
+    for (let x = 0; x < size; x += 1) {
+      // 交错装甲板接缝
+      const xShift = (row % 2) * (cellW * 0.5)
+      const sx = (x + xShift) % size
+      const col = Math.floor(sx / cellW)
+      const lx = sx - col * cellW
+
+      const idx = y * size + x
+      const edgeDist = Math.min(lx, cellW - 1 - lx, ly, cellH - 1 - ly)
+      // 金属拉丝微纹理
+      const brush = Math.sin(y * 0.85 + col * 1.7) * 0.025 + Math.cos(x * 0.25) * 0.012
+      let h = 0.55 + brush
+      let r = 0.32 + (row % 2) * 0.03 + brush * 0.6
+
+      // 凹陷装甲板接缝
+      if (edgeDist < 2.2) {
+        const seam = 1 - edgeDist / 2.2
+        h -= seam * 0.36
+        r += seam * 0.42
+      } else if (edgeDist > 4.5 && edgeDist < 8.5) {
+        // 沿板边分布的半球形铆钉
+        const step = 16
+        const rx = Math.round(lx / step) * step
+        const ry = Math.round(ly / step) * step
+        const dRivet = Math.hypot(lx - rx, ly - ry)
+        if (dRivet < 2.6) {
+          const bump = Math.sqrt(Math.max(0, 1 - (dRivet / 2.6) ** 2))
+          h += bump * 0.34
+          r -= bump * 0.14
+        }
+      }
+
+      height[idx] = THREE.MathUtils.clamp(h, 0, 1)
+      rough[idx] = THREE.MathUtils.clamp(r, 0.14, 0.88)
+    }
+  }
+
+  const nCanvas = document.createElement('canvas')
+  nCanvas.width = size
+  nCanvas.height = size
+  const nCtx = nCanvas.getContext('2d')!
+  const nImg = nCtx.createImageData(size, size)
+
+  const rCanvas = document.createElement('canvas')
+  rCanvas.width = size
+  rCanvas.height = size
+  const rCtx = rCanvas.getContext('2d')!
+  const rImg = rCtx.createImageData(size, size)
+
+  const strength = 3.2
+  for (let y = 0; y < size; y += 1) {
+    const ym = (y - 1 + size) % size
+    const yp = (y + 1) % size
+    for (let x = 0; x < size; x += 1) {
+      const xm = (x - 1 + size) % size
+      const xp = (x + 1) % size
+      const dx = (height[y * size + xp] - height[y * size + xm]) * strength
+      const dy = (height[yp * size + x] - height[ym * size + x]) * strength
+      const invLen = 1 / Math.hypot(dx, dy, 1)
+      const p = (y * size + x) * 4
+      nImg.data[p] = Math.round((-dx * invLen * 0.5 + 0.5) * 255)
+      nImg.data[p + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255)
+      nImg.data[p + 2] = Math.round((invLen * 0.5 + 0.5) * 255)
+      nImg.data[p + 3] = 255
+
+      const rv = Math.round(rough[y * size + x] * 255)
+      rImg.data[p] = rv
+      rImg.data[p + 1] = rv
+      rImg.data[p + 2] = rv
+      rImg.data[p + 3] = 255
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0)
+  rCtx.putImageData(rImg, 0, 0)
+
+  const normalMap = new THREE.CanvasTexture(nCanvas)
+  normalMap.wrapS = THREE.RepeatWrapping
+  normalMap.wrapT = THREE.RepeatWrapping
+  normalMap.repeat.set(3, 2)
+  normalMap.needsUpdate = true
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas)
+  roughnessMap.wrapS = THREE.RepeatWrapping
+  roughnessMap.wrapT = THREE.RepeatWrapping
+  roughnessMap.repeat.set(3, 2)
+  roughnessMap.needsUpdate = true
+
+  return { normalMap, roughnessMap }
+}
+
+/** 构造落日六号领航员林微的弧线风衣剪影（保持 0.7m 局部身高以通过真实比例校验）。 */
+function createLinWeiSilhouette(
+  disposableGeos: THREE.BufferGeometry[],
+  disposableMats: THREE.Material[],
+): THREE.Group {
+  const grp = new THREE.Group()
+  grp.name = 'human-scale-silhouette'
+
+  const coatMat = createMat('#dfe6f0', { roughness: 0.72, metalness: 0.08 })
+  const trimMat = createMat('#ffbe66', { emissive: '#b86818', emissiveIntensity: 0.25, roughness: 0.65 })
+  const skinMat = createMat('#f4d2b8', { roughness: 0.76 })
+  const bootMat = createMat('#272e3a', { roughness: 0.85, metalness: 0.15 })
+  const capMat = createMat('#f2c28b', { roughness: 0.68 })
+  disposableMats.push(coatMat, trimMat, skinMat, bootMat, capMat)
+
+  // 优雅收腰与摆裙曲线风衣（LatheGeometry）
+  const coatProfile = [
+    new THREE.Vector2(0.001, 0.14),
+    new THREE.Vector2(0.145, 0.145),
+    new THREE.Vector2(0.132, 0.22),
+    new THREE.Vector2(0.105, 0.31),
+    new THREE.Vector2(0.078, 0.39),
+    new THREE.Vector2(0.096, 0.47),
+    new THREE.Vector2(0.088, 0.52),
+    new THREE.Vector2(0.056, 0.548),
+    new THREE.Vector2(0.001, 0.55),
+  ]
+  const coatGeo = new THREE.LatheGeometry(coatProfile, 18)
+  disposableGeos.push(coatGeo)
+  const coat = new THREE.Mesh(coatGeo, coatMat)
+  grp.add(coat)
+
+  // 双腿与深色探险靴
+  const legGeo = new THREE.CylinderGeometry(0.032, 0.038, 0.17, 8)
+  disposableGeos.push(legGeo)
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(legGeo, bootMat)
+    leg.position.set(side * 0.048, 0.085, 0)
+    grp.add(leg)
+  }
+
+  // 双臂（右臂微抬指向全息草原）
+  const armGeo = new THREE.CylinderGeometry(0.025, 0.032, 0.24, 8)
+  disposableGeos.push(armGeo)
+  const leftArm = new THREE.Mesh(armGeo, coatMat)
+  leftArm.position.set(-0.108, 0.41, 0.01)
+  leftArm.rotation.z = -0.14
+  const rightArm = new THREE.Mesh(armGeo, coatMat)
+  rightArm.position.set(0.108, 0.43, 0.05)
+  rightArm.rotation.set(-0.42, 0, 0.18)
+  grp.add(leftArm, rightArm)
+
+  // 暖金围巾领口与腰带
+  const scarfGeo = new THREE.TorusGeometry(0.062, 0.018, 8, 16)
+  const beltGeo = new THREE.TorusGeometry(0.081, 0.011, 6, 18)
+  disposableGeos.push(scarfGeo, beltGeo)
+  const scarf = new THREE.Mesh(scarfGeo, trimMat)
+  scarf.rotation.x = Math.PI / 2
+  scarf.position.y = 0.542
+  const belt = new THREE.Mesh(beltGeo, trimMat)
+  belt.rotation.x = Math.PI / 2
+  belt.position.y = 0.39
+  grp.add(scarf, belt)
+
+  // 头部与探险帽
+  const headGeo = new THREE.SphereGeometry(0.071, 14, 10)
+  const capGeo = new THREE.CylinderGeometry(0.078, 0.086, 0.042, 14)
+  disposableGeos.push(headGeo, capGeo)
+  const head = new THREE.Mesh(headGeo, skinMat)
+  head.position.y = 0.625
+  const cap = new THREE.Mesh(capGeo, capMat)
+  cap.position.y = 0.688
+  grp.add(head, cap)
+
+  grp.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(grp)
+  const height = box.getSize(new THREE.Vector3()).y
+  const scale = 0.7 / Math.max(0.001, height)
+  grp.scale.setScalar(scale)
+  grp.position.y = -box.min.y * scale
+  grp.userData.realScaleHeight = 0.7
+  return grp
 }
 
 /**
@@ -49,10 +242,14 @@ export function buildCore(ctx: DioramaBuilderCtx) {
   ctx.setFramingView?.({ pos: [1.2, 2.5, 8.2], look: [0, 3.2, -0.5], fov: 50 })
 
   const pTex = createPainterlyTextures()
+  const hullTextures = createTitaniumHullTextures()
+  const softDotTex = createSoftParticleTexture('dot')
   const disposableGeos: THREE.BufferGeometry[] = []
   const disposableMats: THREE.Material[] = []
   ctx.addDisposeHook?.(() => {
     pTex.dispose()
+    hullTextures?.normalMap.dispose()
+    hullTextures?.roughnessMap.dispose()
     disposableGeos.forEach((geo) => geo.dispose())
     disposableMats.forEach((mat) => mat.dispose())
   })
@@ -134,14 +331,16 @@ export function buildCore(ctx: DioramaBuilderCtx) {
     }
   }
 
-  // 漫步地形采样器：检修甲板 0.13 → 登舱台阶 0.64 → 架空栈道 1.15 → 环形外环栈道 1.15
-  ctx.setWalkHeightSampler?.((x, z) => {
-    if (x >= -2.45 && x <= 3.15 && z >= 4.5 && z <= 9.0) return apronTopY - 0.02
-    if (x >= -2.45 && x <= 3.15 && z >= 3.8 && z < 4.5) return 0.64
-    if (x >= -1.45 && x <= 2.15 && z >= 2.0 && z < 3.8) return 0.13
+  // 漫步地形采样器：将世界坐标换算回局部坐标，支持无悬空/无穿模踏上外环观测栈道与梯台
+  ctx.setWalkHeightSampler?.((wx, wz) => {
+    const x = wx / WORLD_SCALE
+    const z = wz / WORLD_SCALE
+    if (x >= -2.45 && x <= 3.15 && z >= 4.5 && z <= 9.0) return (apronTopY - 0.02) * WORLD_SCALE
+    if (x >= -2.45 && x <= 3.15 && z >= 3.8 && z < 4.5) return 0.64 * WORLD_SCALE
+    if (x >= -1.45 && x <= 2.15 && z >= 2.0 && z < 3.8) return 0.13 * WORLD_SCALE
     // 环形外环栈道（×2 扩图）：围绕耐压舱的钛金观测环
     const rr = Math.hypot(x, z + 0.15)
-    if (rr >= 5.55 && rr <= 7.35) return apronTopY - 0.02
+    if (rr >= 5.55 && rr <= 7.35) return (apronTopY - 0.02) * WORLD_SCALE
     return null
   })
 
@@ -270,8 +469,9 @@ export function buildCore(ctx: DioramaBuilderCtx) {
     warningBeacons.push({ mat: wMat, halo: wHalo, phase: idx * 1.4 })
   })
 
-  // 环绕岩浆海的锯齿黑曜石晶洞尖柱群（Faceted Obsidian / Crystal Geode Spires）与发光岩浆对流裂隙
+  // 环绕岩浆海的层叠玄武岩柱与晶簇尖塔群（Layered Basalt / Crystalline Cavern Spires）
   const obsidianSpireMat = createMat('#18111c', { roughness: 0.36, metalness: 0.28, flatShading: true })
+  const basaltStepMat = createMat('#241a28', { roughness: 0.56, metalness: 0.18, flatShading: true })
   const geodeCrystalMat = createMat('#ffba66', {
     emissive: '#ff7d1a',
     emissiveIntensity: 1.15,
@@ -281,6 +481,29 @@ export function buildCore(ctx: DioramaBuilderCtx) {
     flatShading: true,
   })
   const fissureGlowMat = createMat('#ff9430', { emissive: '#ff6614', emissiveIntensity: 1.35 })
+
+  const basaltBaseGeo = new THREE.CylinderGeometry(0.68, 1.0, 0.28, 6)
+  const basaltMidGeo = new THREE.CylinderGeometry(0.48, 0.72, 0.44, 6)
+  const basaltTopGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.001, 0),
+      new THREE.Vector2(0.52, 0.02),
+      new THREE.Vector2(0.42, 0.48),
+      new THREE.Vector2(0.24, 0.82),
+      new THREE.Vector2(0.001, 1.0),
+    ],
+    6,
+  )
+  const crystalShardGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.001, 0),
+      new THREE.Vector2(0.14, 0.12),
+      new THREE.Vector2(0.11, 0.72),
+      new THREE.Vector2(0.001, 1.0),
+    ],
+    6,
+  )
+  disposableGeos.push(basaltBaseGeo, basaltMidGeo, basaltTopGeo, crystalShardGeo)
 
   const geodeSpireSpecs: [number, number, number, number, number][] = [
     [-4.3, -2.6, 0.78, 3.8, 0.14],
@@ -297,23 +520,40 @@ export function buildCore(ctx: DioramaBuilderCtx) {
     spireGrp.position.set(sx, -0.02, sz)
     spireGrp.rotation.z = tilt
     spireGrp.rotation.y = idx * 0.75
-    const mainSpire = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 6), obsidianSpireMat)
-    mainSpire.position.y = h * 0.5
-    const subSpire = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.55, h * 0.62, 5), obsidianSpireMat)
-    subSpire.position.set(rad * 0.45, h * 0.3, rad * 0.25)
-    subSpire.rotation.z = -0.28
-    spireGrp.add(mainSpire, subSpire)
 
-    // 嵌入晶洞侧面的发光水晶簇
+    // 层叠六棱玄武岩底座与主尖塔
+    const tierBase = new THREE.Mesh(basaltBaseGeo, basaltStepMat)
+    tierBase.scale.set(rad * 1.15, h * 0.35, rad * 1.15)
+    tierBase.position.y = h * 0.14
+    const tierMid = new THREE.Mesh(basaltMidGeo, obsidianSpireMat)
+    tierMid.scale.set(rad * 0.96, h * 0.48, rad * 0.96)
+    tierMid.position.y = h * 0.36
+    tierMid.rotation.y = 0.25
+    const mainPeak = new THREE.Mesh(basaltTopGeo, obsidianSpireMat)
+    mainPeak.scale.set(rad * 0.88, h * 0.62, rad * 0.88)
+    mainPeak.position.y = h * 0.42
+    spireGrp.add(tierBase, tierMid, mainPeak)
+
+    // 伴生次级玄武岩柱
+    const subCol = new THREE.Mesh(basaltTopGeo, basaltStepMat)
+    subCol.scale.set(rad * 0.56, h * 0.58, rad * 0.56)
+    subCol.position.set(rad * 0.52, h * 0.04, rad * 0.28)
+    subCol.rotation.z = -0.26
+    const subCol2 = new THREE.Mesh(basaltMidGeo, obsidianSpireMat)
+    subCol2.scale.set(rad * 0.48, h * 0.55, rad * 0.48)
+    subCol2.position.set(-rad * 0.46, h * 0.14, -rad * 0.22)
+    subCol2.rotation.z = 0.22
+    spireGrp.add(subCol, subCol2)
+
+    // 嵌入岩层的双锥六棱发光晶簇
     for (let c = 0; c < 4; c += 1) {
-      const crystal = new THREE.Mesh(
-        new THREE.ConeGeometry(0.11 + (c % 2) * 0.05, 0.46 + (c % 3) * 0.18, 5),
-        geodeCrystalMat,
-      )
+      const crystal = new THREE.Mesh(crystalShardGeo, geodeCrystalMat)
+      const cScale = 0.8 + (c % 2) * 0.35
+      crystal.scale.set(cScale, 0.48 + (c % 3) * 0.2, cScale)
       crystal.position.set(
-        (c % 2 === 0 ? -1 : 1) * rad * 0.36,
-        0.55 + c * 0.42,
-        rad * 0.32,
+        (c % 2 === 0 ? -1 : 1) * rad * 0.38,
+        0.48 + c * 0.4,
+        rad * 0.34,
       )
       crystal.rotation.set(0.45, c * 0.8, (c % 2 === 0 ? 1 : -1) * 0.42)
       spireGrp.add(crystal)
@@ -510,12 +750,14 @@ export function buildCore(ctx: DioramaBuilderCtx) {
   emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3))
   emberGeo.setAttribute('color', new THREE.BufferAttribute(emberCol, 3))
   const emberMat = new THREE.PointsMaterial({
-    size: 0.075,
+    map: softDotTex,
+    size: 0.11,
     vertexColors: true,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.48,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    sizeAttenuation: true,
   })
   const embers = new THREE.Points(emberGeo, emberMat)
   g.add(embers)
@@ -526,13 +768,26 @@ export function buildCore(ctx: DioramaBuilderCtx) {
 
   const titaniumOuter = createMat('#5a677d', {
     metalness: 0.78,
-    roughness: 0.28,
+    roughness: 0.32,
     side: THREE.DoubleSide,
+    ...(hullTextures
+      ? {
+          normalMap: hullTextures.normalMap,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          roughnessMap: hullTextures.roughnessMap,
+        }
+      : {}),
   })
   const titaniumInner = createMat('#273246', {
     metalness: 0.62,
     roughness: 0.42,
     side: THREE.BackSide,
+    ...(hullTextures
+      ? {
+          normalMap: hullTextures.normalMap,
+          normalScale: new THREE.Vector2(0.28, 0.28),
+        }
+      : {}),
   })
   const brassHullMat = createMat('#e5b974', {
     emissive: '#b56e20',
@@ -696,7 +951,7 @@ export function buildCore(ctx: DioramaBuilderCtx) {
   cabinLight.position.set(0, 0.65, 0.25)
   vesselGroup.add(cabinLight)
 
-  const pilot = createMiniPerson('#dfe6f0', '#ffbe66', { hatHex: '#f2c28b' })
+  const pilot = createLinWeiSilhouette(disposableGeos, disposableMats)
   pilot.position.set(-0.68, -0.51, -0.18)
   pilot.rotation.y = 0.85
   vesselGroup.add(pilot)
@@ -935,7 +1190,7 @@ export function buildCore(ctx: DioramaBuilderCtx) {
   mParticleGeo.setAttribute('position', new THREE.BufferAttribute(mParticlePos, 3))
   mParticleGeo.setAttribute('color', new THREE.BufferAttribute(mParticleCol, 3))
   const mParticleMat = new THREE.PointsMaterial({
-    map: ctx.textures.glowHalo,
+    map: softDotTex,
     size: 0.095,
     vertexColors: true,
     transparent: true,

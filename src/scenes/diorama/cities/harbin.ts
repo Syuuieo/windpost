@@ -6,6 +6,7 @@ import {
   buildContinuousRailing,
   buildStreetLampRow,
   createCityPbrMaterials,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
 import {
@@ -19,13 +20,14 @@ import { createHarbinBaroqueBuilding } from './radicalAssets'
 const PLAZA_HALF_WIDTH = 36
 const PLAZA_HALF_DEPTH = 17
 const PLAZA_Y = 0.65
+const DECK_Y = PLAZA_Y + 0.14
 const CHURCH_Z = -34
 const GAZEBO_X = 25
 const GAZEBO_Z = -6
-const POND_X = -28
-const POND_Z = -22
-const POND_RADIUS_X = 10
-const POND_RADIUS_Z = 7.5
+const POND_X = -27
+const POND_Z = -27
+const POND_RADIUS_X = 9.5
+const POND_RADIUS_Z = 6.5
 
 function createSeededRand(seedInit: number) {
   let seed = seedInit
@@ -86,8 +88,8 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
   const trimMat = materials.stone
   const snowMat = materials.snow
   const cobbleMat = applyPbrSet(
-    createMat('#9ea9b5', { roughness: 0.88, bumpMap: ctx.textures.darkStoneTex, bumpScale: 0.04 }),
-    'snow',
+    createMat('#aeb7c0', { roughness: 0.86, bumpMap: ctx.textures.darkStoneTex, bumpScale: 0.04 }),
+    'cobble',
     16,
     8,
   )
@@ -152,13 +154,13 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
   const foregroundDeck = new THREE.Group()
   foregroundDeck.name = 'harbin-foreground-standing-deck'
   foregroundDeck.userData.foregroundDeck = true
-  addBox(foregroundDeck, [12, 0.32, 5], [0, 0.16, 17.5], materials.wood)
+  addBox(foregroundDeck, [12, 0.44, 5], [0, DECK_Y - 0.22, 17.5], materials.wood)
   buildContinuousRailing(
     foregroundDeck,
     [
-      { from: [-6, 0.32, 15], to: [-6, 0.32, 20] },
-      { from: [6, 0.32, 15], to: [6, 0.32, 20] },
-      { from: [-6, 0.32, 20], to: [6, 0.32, 20] },
+      { from: [-6, DECK_Y, 15], to: [-6, DECK_Y, 20] },
+      { from: [6, DECK_Y, 15], to: [6, DECK_Y, 20] },
+      { from: [-6, DECK_Y, 20], to: [6, DECK_Y, 20] },
     ],
     'iron',
   )
@@ -189,18 +191,39 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
     },
   })
 
-  // Flying snow doves circling the peacock-green onion dome
+  // Flying snow doves circling the peacock-green onion dome with articulated wings
   const doveGroup = new THREE.Group()
   doveGroup.name = 'cathedral-snow-doves'
   doveGroup.visible = false
-  const doves: THREE.Mesh[] = []
+  const doves: { root: THREE.Group; leftWing: THREE.Group; rightWing: THREE.Group }[] = []
   const doveMat = createMat('#ffffff', { emissive: '#cfe6ff', emissiveIntensity: 0.55 })
-  const doveGeo = new THREE.ConeGeometry(0.45, 1.2, 4)
+  const doveBodyGeo = new THREE.SphereGeometry(0.24, 10, 8)
+  const doveWingGeo = new THREE.BoxGeometry(0.58, 0.04, 0.24)
+  const doveTailGeo = new THREE.ConeGeometry(0.14, 0.36, 4)
   for (let i = 0; i < 8; i += 1) {
-    const dove = new THREE.Mesh(doveGeo, doveMat)
-    dove.rotation.x = Math.PI / 2
-    doveGroup.add(dove)
-    doves.push(dove)
+    const root = new THREE.Group()
+    const body = new THREE.Mesh(doveBodyGeo, doveMat)
+    body.scale.set(0.75, 0.65, 1.85)
+    const tail = new THREE.Mesh(doveTailGeo, doveMat)
+    tail.rotation.x = Math.PI / 2
+    tail.position.z = -0.45
+    tail.scale.set(1.4, 1, 0.35)
+
+    const leftWing = new THREE.Group()
+    const leftMesh = new THREE.Mesh(doveWingGeo, doveMat)
+    leftMesh.position.set(-0.32, 0, -0.04)
+    leftMesh.rotation.y = 0.22
+    leftWing.add(leftMesh)
+
+    const rightWing = new THREE.Group()
+    const rightMesh = new THREE.Mesh(doveWingGeo, doveMat)
+    rightMesh.position.set(0.32, 0, -0.04)
+    rightMesh.rotation.y = -0.22
+    rightWing.add(rightMesh)
+
+    root.add(body, tail, leftWing, rightWing)
+    doveGroup.add(root)
+    doves.push({ root, leftWing, rightWing })
   }
   g.add(doveGroup)
 
@@ -247,20 +270,54 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
   )
   pondIce.rotation.x = -Math.PI / 2
   pondIce.scale.set(POND_RADIUS_X, POND_RADIUS_Z, 1)
-  pond.add(pondIce)
+  const pondRim = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.045, 8, 40),
+    snowMat,
+  )
+  pondRim.rotation.x = -Math.PI / 2
+  pondRim.scale.set(POND_RADIUS_X + 0.15, POND_RADIUS_Z + 0.15, 1.6)
+  pond.add(pondIce, pondRim)
   const skaters: { person: THREE.Group; radius: number; speed: number; phase: number }[] = []
+  const coatPts = [
+    new THREE.Vector2(0.02, 0.28),
+    new THREE.Vector2(0.34, 0.34),
+    new THREE.Vector2(0.24, 0.78),
+    new THREE.Vector2(0.18, 1.05),
+    new THREE.Vector2(0.22, 1.38),
+    new THREE.Vector2(0.14, 1.48),
+  ]
+  const coatGeo = new THREE.LatheGeometry(coatPts, 12)
+  const skinMat = createMat('#d8b49a', { roughness: 0.7 })
+  const scarfMat = createMat('#e8eef5', { roughness: 0.88 })
+  const skateMat = createMat('#cdd6e0', { roughness: 0.25, metalness: 0.85 })
   for (let i = 0; i < 2; i += 1) {
     const skater = new THREE.Group()
-    const torso = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.3, 0.38, 1.1, 8),
-      createMat(i === 0 ? '#26334c' : '#5e2a36', { roughness: 0.8 }),
-    )
-    torso.position.y = 0.95
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), createMat('#d8b49a', { roughness: 0.7 }))
-    head.position.y = 1.8
-    skater.add(torso, head)
+    const coatMat = createMat(i === 0 ? '#22324d' : '#6b2838', { roughness: 0.78 })
+    const coat = new THREE.Mesh(coatGeo, coatMat)
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.055, 6, 12), scarfMat)
+    scarf.rotation.x = Math.PI / 2
+    scarf.position.y = 1.46
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), skinMat)
+    head.position.y = 1.68
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), coatMat)
+    hat.position.y = 1.72
+    const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.56, 6), coatMat)
+    leftArm.position.set(-0.24, 1.24, 0.18)
+    leftArm.rotation.set(0.95, 0, 0.35)
+    const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.56, 6), coatMat)
+    rightArm.position.set(0.24, 1.18, -0.18)
+    rightArm.rotation.set(-0.85, 0, -0.35)
+    for (const lx of [-0.1, 0.1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.36, 6), coatMat)
+      leg.position.set(lx, 0.18, 0)
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.28), skateMat)
+      blade.position.set(lx, 0.02, 0.04)
+      skater.add(leg, blade)
+    }
+    skater.add(coat, scarf, head, hat, leftArm, rightArm)
+    skater.rotation.x = 0.08
     pond.add(skater)
-    skaters.push({ person: skater, radius: 3.2 + i * 2.2, speed: 0.7 + i * 0.25, phase: i * 2.4 })
+    skaters.push({ person: skater, radius: 2.8 + i * 2.0, speed: 0.7 + i * 0.25, phase: i * 2.4 })
   }
   g.add(pond)
 
@@ -328,11 +385,14 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
   }
   const snowGeo = new THREE.BufferGeometry()
   snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3))
+  const snowTex = createSoftParticleTexture('snow')
   const snowPointsMat = new THREE.PointsMaterial({
     color: '#eef6ff',
-    size: 0.36,
+    map: snowTex,
+    size: 0.52,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.85,
+    alphaTest: 0.01,
     depthWrite: false,
   })
   const snowField = new THREE.Points(snowGeo, snowPointsMat)
@@ -352,7 +412,7 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
       void main() {
         vUv = uv;
         vec3 p = position;
-        p.z += sin(p.x * 1.4 + uTime * 1.4) * 1.4;
+        p.z += sin(p.x * 0.45 + uTime * 1.4) * 1.8;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
@@ -369,7 +429,8 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
       }
     `,
   })
-  const aurora = new THREE.Mesh(new THREE.PlaneGeometry(220, 62, 30, 8), auroraMat)
+  const auroraGeo = new THREE.PlaneGeometry(220, 62, 120, 16)
+  const aurora = new THREE.Mesh(auroraGeo, auroraMat)
   aurora.position.set(0, 68, -135)
   g.add(aurora)
 
@@ -433,7 +494,7 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
   })
 
   ctx.setWalkHeightSampler?.((x, z) => {
-    if (Math.abs(x) <= 6 && z >= 15 && z <= 20) return 0.32
+    if (Math.abs(x) <= 6 && z >= 15 && z <= 20) return DECK_Y
     if (Math.abs(x) <= PLAZA_HALF_WIDTH && Math.abs(z) <= PLAZA_HALF_DEPTH) return PLAZA_Y
     if (Math.abs(x) <= 8 && z >= -70 && z <= 68) return 0.36
     if (Math.abs(z) <= 8 && Math.abs(x) <= 85) return 0.36
@@ -444,14 +505,18 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
     auroraUniforms.uTime.value = time
     for (const s of skaters) {
       const a = time * s.speed + s.phase
-      s.person.position.set(Math.cos(a) * s.radius, 0.05, Math.sin(a) * s.radius * 0.72)
+      s.person.position.set(Math.cos(a) * s.radius, 0.05, Math.sin(a) * s.radius * 0.68)
       s.person.rotation.y = -a
+      s.person.rotation.z = Math.sin(time * 2.4 + s.phase) * 0.08
     }
     if (doveGroup.visible) {
       doves.forEach((d, i) => {
         const a = time * 0.65 + (i / doves.length) * Math.PI * 2
-        d.position.set(Math.cos(a) * 14, PLAZA_Y + 22 + Math.sin(time * 2.2 + i) * 1.8, CHURCH_Z + Math.sin(a) * 14)
-        d.rotation.y = -a
+        d.root.position.set(Math.cos(a) * 14, PLAZA_Y + 22 + Math.sin(time * 2.2 + i) * 1.8, CHURCH_Z + Math.sin(a) * 14)
+        d.root.rotation.y = -a
+        const flap = Math.sin(time * 7.5 + i * 1.1) * 0.52
+        d.leftWing.rotation.z = flap
+        d.rightWing.rotation.z = -flap
       })
     }
     const attr = snowGeo.attributes.position as THREE.BufferAttribute
@@ -471,6 +536,8 @@ export function buildHarbinCity(ctx: DioramaBuilderCtx) {
     openSnowGeo.dispose()
     snowGeo.dispose()
     snowPointsMat.dispose()
+    auroraGeo.dispose()
+    auroraMat.dispose()
     hillGeo.dispose()
   })
 }

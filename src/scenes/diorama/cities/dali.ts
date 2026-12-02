@@ -15,6 +15,7 @@ import {
   createOrnateBaiCourtyard,
   createShoreReedClump,
 } from './daliAssets'
+import { createWeepingWillow } from './foliageKit'
 import { createBaiGatehouse } from './radicalAssets'
 
 type Vec3 = [number, number, number]
@@ -62,69 +63,92 @@ function addBox(
   return mesh
 }
 
-function createWillow(
-  height: number,
-  trunkMaterial: THREE.Material,
-  leafMaterial: THREE.Material,
-  rng: () => number,
-) {
-  const willow = new THREE.Group()
-  willow.name = 'weeping-willow'
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.32, height * 0.72, 9),
-    trunkMaterial,
-  )
-  trunk.position.y = height * 0.36
-  trunk.rotation.z = (rng() - 0.5) * 0.08
-  willow.add(trunk)
+function buildBaiBoatHullGeometry(): THREE.BufferGeometry {
+  const stations = 16
+  const profilePts = 5
+  const positions: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
 
-  const crown = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), leafMaterial)
-  crown.position.y = height * 0.72
-  crown.scale.set(height * 0.3, height * 0.2, height * 0.28)
-  willow.add(crown)
+  for (let i = 0; i <= stations; i += 1) {
+    const t = i / stations
+    const u = t * 2 - 1 // -1 (stern) -> +1 (bow)
+    const x = u * 4.2
+    const beamFactor = Math.pow(Math.max(0, 1 - u * u), 0.62)
+    const halfBeam = beamFactor * 0.96 + 0.02
+    const chineBeam = halfBeam * 0.68
+    const bowLift = u > 0 ? 0.22 * u * u * u : 0
+    const sheerY = 0.56 + 0.42 * u * u + bowLift
+    const chineY = 0.04 + 0.44 * u * u + bowLift * 0.65
+    const keelY = -0.32 + 0.58 * u * u + bowLift * 0.8
 
-  for (let b = 0; b < 7; b += 1) {
-    const angle = (b / 7) * Math.PI * 2 + rng() * 0.35
-    const reach = height * (0.22 + rng() * 0.1)
-    const start = new THREE.Vector3(Math.cos(angle) * height * 0.05, height * 0.7, Math.sin(angle) * height * 0.05)
-    const middle = new THREE.Vector3(Math.cos(angle) * reach * 0.72, height * 0.72, Math.sin(angle) * reach * 0.72)
-    const end = new THREE.Vector3(Math.cos(angle) * reach, height * 0.28, Math.sin(angle) * reach)
-    const curve = new THREE.QuadraticBezierCurve3(start, middle, end)
-    const branch = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.05, 5, false), trunkMaterial)
-    const leaves = new THREE.Mesh(new THREE.SphereGeometry(1, 9, 7), leafMaterial)
-    leaves.position.copy(end)
-    leaves.scale.set(0.52, height * 0.17, 0.52)
-    willow.add(branch, leaves)
+    const ring: [number, number][] = [
+      [sheerY, -halfBeam],
+      [chineY, -chineBeam],
+      [keelY, 0],
+      [chineY, chineBeam],
+      [sheerY, halfBeam],
+    ]
+    for (let j = 0; j < profilePts; j += 1) {
+      positions.push(x, ring[j][0], ring[j][1])
+      uvs.push(t * 2, j / (profilePts - 1))
+    }
   }
-  return willow
+
+  for (let i = 0; i < stations; i += 1) {
+    for (let j = 0; j < profilePts - 1; j += 1) {
+      const a = i * profilePts + j
+      const b = (i + 1) * profilePts + j
+      const c = (i + 1) * profilePts + j + 1
+      const d = i * profilePts + j + 1
+      indices.push(a, b, d, b, c, d)
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
 }
 
-function createBaiFishingBoat(woodMat: THREE.Material, lanternMat: THREE.Material, glowTex: THREE.Texture) {
+function createBaiFishingBoat(
+  woodMat: THREE.Material,
+  lanternMat: THREE.Material,
+  glowTex: THREE.Texture,
+  woodTex: THREE.Texture,
+) {
   const boat = new THREE.Group()
   boat.name = 'erhai-fishing-boat'
-  const hullMat = createMat('#433022', { roughness: 0.85 })
+  const hullMat = createMat('#4e3624', {
+    roughness: 0.82,
+    map: woodTex,
+    bumpMap: woodTex,
+    bumpScale: 0.03,
+    side: THREE.DoubleSide,
+  })
   const canopyMat = createMat('#2f3f46', { roughness: 0.88 })
 
-  const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.78, 8.2, 8), hullMat)
-  hull.rotation.z = Math.PI / 2
-  hull.scale.z = 0.62
-  hull.position.y = 0.2
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.14, 1.3), woodMat)
-  deck.position.y = 0.65
+  const hull = new THREE.Mesh(buildBaiBoatHullGeometry(), hullMat)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.1, 1.15), woodMat)
+  deck.position.y = 0.42
+  const thwart = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 1.55), woodMat)
+  thwart.position.set(1.6, 0.62, 0)
   const canopy = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.95, 1.0, 2.9, 10, 1, false, 0, Math.PI),
+    new THREE.CylinderGeometry(0.88, 0.94, 2.8, 10, 1, false, 0, Math.PI),
     canopyMat,
   )
   canopy.rotation.z = Math.PI / 2
-  canopy.position.set(-0.3, 1.05, 0)
+  canopy.position.set(-0.35, 0.96, 0)
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 6), woodMat)
-  pole.position.set(2.9, 1.4, 0)
+  pole.position.set(3.1, 1.45, 0)
   const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), lanternMat)
-  lantern.position.set(3.2, 2.0, 0)
+  lantern.position.set(3.4, 2.05, 0)
   const halo = makeGlowSprite(glowTex, '#ffaa4e', 3.4, 0.45)
-  halo.position.set(3.2, 2.0, 0)
+  halo.position.set(3.4, 2.05, 0)
 
-  boat.add(hull, deck, canopy, pole, lantern, halo)
+  boat.add(hull, deck, thwart, canopy, pole, lantern, halo)
   return { boat, halo }
 }
 
@@ -236,9 +260,20 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   const villageStreet = addBox(g, [176, 0.18, 36], [0, 0.09, 38], bluestoneMat)
   villageStreet.castShadow = false
 
-  // Stone seawalls
+  // Stone seawalls & pier pilings grounding leftCorridor north/west edges
   addBox(g, [180, 1.8, 1.1], [0, -0.55, 7.2], cityMaterials.granite)
   addBox(g, [1.1, 1.8, 28], [-22.4, -0.55, -6], cityMaterials.granite)
+  const pilingGeo = new THREE.CylinderGeometry(0.45, 0.55, 2.4, 8)
+  for (const px of [-55.4, -50.0, -44.5, -39.0, -33.5, -28.0, -22.6]) {
+    const piling = new THREE.Mesh(pilingGeo, cityMaterials.granite)
+    piling.position.set(px, -0.8, -19.4)
+    g.add(piling)
+  }
+  for (const pz of [-14.0, -8.5, -3.0, 2.5, 7.2]) {
+    const piling = new THREE.Mesh(pilingGeo, cityMaterials.granite)
+    piling.position.set(-55.4, -0.8, pz)
+    g.add(piling)
+  }
 
   // -------------------------------------------------------------------------
   // 3. 32 m 木栈道与双檐八角望海茶亭
@@ -268,7 +303,10 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   }
   g.add(boardwalk)
 
-  const { pav, lanternMat: pavLanternMat, pt: pavLight } = createErhaiPavilion(ctx.textures.glowHalo)
+  const { pav, lanternMat: pavLanternMat, pt: pavLight } = createErhaiPavilion(
+    ctx.textures.glowHalo,
+    ctx.textures,
+  )
   pav.position.set(PAVILION_X, BOARDWALK_TOP_Y, PAVILION_Z)
   g.add(pav)
 
@@ -287,12 +325,17 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   const villageGroup = new THREE.Group()
   villageGroup.name = 'bai-sanfang-yizhaobi-compounds'
 
-  // Left crescent bay courtyards facing east across the lake (immediately visible in default walkView!)
+  // Left crescent bay courtyards rotated 180 deg so white facades & screen walls face Erhai Lake
   for (const [cx, cz, rot] of [
-    [-34, -10, Math.PI / 2],
-    [-34, 6, Math.PI / 2],
+    [-34, -10, -Math.PI / 2],
+    [-34, 6, -Math.PI / 2],
   ] as [number, number, number][]) {
-    const c = createOrnateBaiCourtyard(ctx.textures.glowHalo, { width: 14, depth: 11, lanternMat })
+    const c = createOrnateBaiCourtyard(ctx.textures.glowHalo, {
+      width: 14,
+      depth: 11,
+      lanternMat,
+      textures: ctx.textures,
+    })
     c.position.set(cx, PROMENADE_TOP_Y, cz)
     c.rotation.y = rot
     villageGroup.add(c)
@@ -307,6 +350,7 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
       width: 15 + rng() * 1.5,
       depth: 11.5,
       lanternMat,
+      textures: ctx.textures,
     })
     c.position.set(cx, 0.1, cz)
     villageGroup.add(c)
@@ -318,13 +362,13 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   g.add(gatehouse)
 
   // Weeping willows & lakeside cattail reeds along the S-bend shoreline
-  const trunkMat = createMat('#5b4a38', { roughness: 0.94 })
-  const leafMat = createMat('#486a44', { roughness: 0.9 })
-  for (const [wx, wz] of [
+  const willowSpots: [number, number][] = [
     [-25, -18], [-25, -2], [-25, 13], [-12, 18], [12, 18], [28, 18], [48, 18], [-32, 34], [32, 34],
-  ] as [number, number][]) {
-    const willow = createWillow(7.2 + rng() * 1.8, trunkMat, leafMat, rng)
-    willow.position.set(wx, 0.2, wz)
+  ]
+  for (let i = 0; i < willowSpots.length; i += 1) {
+    const [wx, wz] = willowSpots[i]
+    const willow = createWeepingWillow(2.0 + rng() * 0.5, i + 1)
+    willow.position.set(wx, wz <= 21 ? PROMENADE_TOP_Y - 0.05 : 0.16, wz)
     g.add(willow)
   }
   for (const [rx, rz] of [
@@ -376,11 +420,11 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   foothills.position.set(0, 0, -190)
   g.add(foothills)
 
-  const pagodas = createChongshengThreePagodas()
+  const pagodas = createChongshengThreePagodas(ctx.textures)
   pagodas.position.set(-36, 1.4, -158)
   g.add(pagodas)
 
-  // Cangshan Nineteen Peaks with snowline vertex colors
+  // Cangshan Nineteen Peaks with subtle rock/snow shading
   const mountains = new THREE.Group()
   mountains.name = 'horizon-mountains'
   mountains.userData.horizonVariant = 'dali'
@@ -388,11 +432,6 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   const ridgeGeo = new THREE.PlaneGeometry(460, 150, 96, 28)
   ridgeGeo.rotateX(-Math.PI / 2)
   const rPos = ridgeGeo.attributes.position
-  const rCol = new Float32Array(rPos.count * 3)
-  const baseCol = new THREE.Color('#223947')
-  const midCol = new THREE.Color('#345160')
-  const snowCol = new THREE.Color('#e2ecf4')
-  const rTmp = new THREE.Color()
   for (let i = 0; i < rPos.count; i += 1) {
     const vx = rPos.getX(i)
     const vz = rPos.getZ(i)
@@ -401,21 +440,48 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
     const r2 = Math.abs(Math.sin(vx * 0.072 - 1.0) * Math.sin(vz * 0.08 + 0.6)) * 0.45
     const h = Math.max(0, (r1 * 64 + r2 * 38) * Math.pow(fall, 0.72) - 2)
     rPos.setY(i, h)
-    if (h > 42) {
-      rTmp.copy(midCol).lerp(snowCol, Math.min(1, (h - 42) / 14))
+  }
+  ridgeGeo.computeVertexNormals()
+  const rNorm = ridgeGeo.attributes.normal
+  const rCol = new Float32Array(rPos.count * 3)
+  const baseCol = new THREE.Color('#223947')
+  const midCol = new THREE.Color('#345160')
+  const rockCol = new THREE.Color('#4d5b66')
+  const snowCol = new THREE.Color('#e6eff7')
+  const rTmp = new THREE.Color()
+  for (let i = 0; i < rPos.count; i += 1) {
+    const vx = rPos.getX(i)
+    const vz = rPos.getZ(i)
+    const h = rPos.getY(i)
+    const slope = rNorm.getY(i)
+    const strata = 0.5 + 0.5 * Math.sin(vx * 0.14 + vz * 0.11)
+    if (h > 40) {
+      const snowBlend = Math.min(1, ((h - 40) / 14) * Math.max(0.25, (slope - 0.52) / 0.45))
+      rTmp.copy(rockCol).lerp(snowCol, snowBlend)
+    } else if (h > 24) {
+      rTmp.copy(midCol).lerp(rockCol, ((h - 24) / 16) * (0.65 + 0.35 * strata))
     } else {
-      rTmp.copy(baseCol).lerp(midCol, Math.min(1, h / 30))
+      rTmp.copy(baseCol).lerp(midCol, Math.min(1, h / 24))
     }
     rCol[i * 3] = rTmp.r
     rCol[i * 3 + 1] = rTmp.g
     rCol[i * 3 + 2] = rTmp.b
   }
   ridgeGeo.setAttribute('color', new THREE.BufferAttribute(rCol, 3))
-  ridgeGeo.computeVertexNormals()
-  const ridgeMesh = new THREE.Mesh(
-    ridgeGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true }),
+  const ridgeMat = applyPbrSet(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      flatShading: true,
+      bumpMap: ctx.textures.darkStoneTex,
+      bumpScale: 0.07,
+    }),
+    'basalt',
+    12,
+    5,
+    { useDiffuse: false, normalScale: 0.5 },
   )
+  const ridgeMesh = new THREE.Mesh(ridgeGeo, ridgeMat)
   ridgeMesh.position.set(0, -1.5, -238)
   mountains.add(ridgeMesh)
   g.add(mountains)
@@ -433,7 +499,12 @@ export function buildDaliCity(ctx: DioramaBuilderCtx) {
   // -------------------------------------------------------------------------
   // 6. 乌篷暖灯渔舟 & 3/3 奇遇互动（lanterns, moon, boat）
   // -------------------------------------------------------------------------
-  const { boat, halo: boatHalo } = createBaiFishingBoat(boardwalkMat, lanternMat, ctx.textures.glowHalo)
+  const { boat, halo: boatHalo } = createBaiFishingBoat(
+    boardwalkMat,
+    lanternMat,
+    ctx.textures.glowHalo,
+    woodTex,
+  )
   boat.position.set(BOAT_X, -0.86, BOAT_Z)
   g.add(boat)
 

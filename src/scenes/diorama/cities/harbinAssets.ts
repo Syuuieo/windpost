@@ -25,7 +25,7 @@ export function createOrnateSophiaCathedral(
     return m
   }
 
-  // Greek-cross red-brick basilica nave + white stone foundation plinth & snow cornices
+  // Greek-cross red-brick basilica nave + white stone foundation plinth & snow-trimmed cornices
   box(23.5, 1.4, 15.5, 0, 0.7, 0, trimMat)
   box(15.5, 1.4, 23.5, 0, 0.7, 0, trimMat)
   box(22, 14.5, 14, 0, 8.2, 0, brickMat)
@@ -33,6 +33,20 @@ export function createOrnateSophiaCathedral(
   box(22.8, 0.65, 14.8, 0, 15.6, 0, trimMat)
   box(14.8, 0.65, 22.8, 0, 14.6, 0, trimMat)
   box(22.4, 0.35, 14.4, 0, 16.05, 0, snowMat)
+  box(14.4, 0.32, 22.4, 0, 15.05, 0, snowMat)
+
+  // Reinforced brick pilasters with white stone bases & capitals framing the lancet bays
+  for (const side of [-1, 1]) {
+    for (const offset of [-6.5, -2.6, 2.6, 6.5]) {
+      box(0.66, 13.0, 0.38, offset, 7.8, side * 11.06, brickMat)
+      box(0.84, 0.45, 0.48, offset, 1.55, side * 11.08, trimMat)
+      box(0.84, 0.42, 0.48, offset, 14.12, side * 11.08, trimMat)
+
+      box(0.38, 14.0, 0.66, side * 11.06, 8.3, offset, brickMat)
+      box(0.48, 0.45, 0.84, side * 11.08, 1.55, offset, trimMat)
+      box(0.48, 0.42, 0.84, side * 11.08, 15.12, offset, trimMat)
+    }
+  }
 
   // Arched Byzantine window mold shape
   const archShape = new THREE.Shape()
@@ -43,26 +57,60 @@ export function createOrnateSophiaCathedral(
   archShape.lineTo(-0.72, -1.5)
   const archGeo = new THREE.ShapeGeometry(archShape, 12)
 
-  // White brick Kokoshnik decorative scalloped arches under the roofline
-  for (const sx of [-4.2, 0, 4.2]) {
-    const kokoshnik = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.5, 14, 1, false, 0, Math.PI), trimMat)
-    kokoshnik.rotation.z = Math.PI / 2
-    kokoshnik.rotation.y = Math.PI / 2
-    kokoshnik.position.set(sx, 16.1, 7.1)
-    const backK = kokoshnik.clone()
-    backK.position.z = -7.1
-    church.add(kokoshnik, backK)
+  // Flush Kokoshnik corbel arches along all 4 arm eaves & upper drum
+  const makeKokoshnikGeo = (radius: number, depth: number) => {
+    const s = new THREE.Shape()
+    s.moveTo(-radius, 0)
+    s.absarc(0, 0, radius, Math.PI, 0, true)
+    s.lineTo(-radius, 0)
+    const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 14 })
+    geo.translate(0, 0, -depth / 2)
+    return geo
+  }
+  const kOuterGeo = makeKokoshnikGeo(1.65, 0.44)
+  const kInnerGeo = makeKokoshnikGeo(1.22, 0.5)
+  const kSnowGeo = makeKokoshnikGeo(1.74, 0.28)
+
+  const addKokoshnik = (x: number, y: number, z: number, rotY: number, scale = 1) => {
+    const kGroup = new THREE.Group()
+    const outer = new THREE.Mesh(kOuterGeo, trimMat)
+    const inner = new THREE.Mesh(kInnerGeo, brickMat)
+    const snowRim = new THREE.Mesh(kSnowGeo, snowMat)
+    snowRim.position.y = 0.08
+    snowRim.position.z = -0.04
+    kGroup.add(snowRim, outer, inner)
+    kGroup.position.set(x, y, z)
+    kGroup.rotation.y = rotY
+    kGroup.scale.setScalar(scale)
+    church.add(kGroup)
   }
 
-  // Grand arched red-brick south portico entrance + recessed oak sanctuary doors + colonnade
+  for (const offset of [-4.0, 0, 4.0]) {
+    addKokoshnik(offset, 14.85, 11.08, 0)
+    addKokoshnik(offset, 14.85, -11.08, Math.PI)
+    addKokoshnik(11.08, 15.85, offset, Math.PI / 2)
+    addKokoshnik(-11.08, 15.85, offset, -Math.PI / 2)
+  }
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (i / 8) * Math.PI * 2
+    addKokoshnik(Math.sin(angle) * 7.05, 19.9, Math.cos(angle) * 7.05, angle, 0.85)
+  }
+
+  // Grand arched red-brick south portico entrance + recessed oak sanctuary doors + colonnade + stone trim
   box(8.8, 6.2, 3.6, 0, 3.1, 10.6, brickMat)
   box(9.4, 0.55, 4.0, 0, 6.3, 10.6, trimMat)
+  box(9.2, 0.24, 3.85, 0, 6.68, 10.6, snowMat)
   const porticoRoof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 2.2, 4), domeGreenMat)
   porticoRoof.rotation.y = Math.PI / 4
   porticoRoof.scale.set(1.1, 1, 0.52)
-  porticoRoof.position.set(0, 7.6, 10.6)
+  porticoRoof.position.set(0, 7.75, 10.6)
   church.add(porticoRoof)
   box(2.6, 3.8, 0.25, 0, 2.0, 12.4, oakDoorMat)
+  box(0.36, 4.05, 0.34, -1.48, 2.05, 12.42, trimMat)
+  box(0.36, 4.05, 0.34, 1.48, 2.05, 12.42, trimMat)
+  box(3.4, 0.38, 0.38, 0, 4.05, 12.44, trimMat)
+  box(4.6, 0.3, 1.1, 0, 0.15, 12.95, trimMat)
+  box(3.6, 0.3, 0.65, 0, 0.45, 12.68, trimMat)
   const portalArch = new THREE.Mesh(archGeo, winMat)
   portalArch.scale.set(1.3, 0.9, 1)
   portalArch.position.set(0, 4.6, 12.44)
@@ -71,6 +119,8 @@ export function createOrnateSophiaCathedral(
     const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 5.2, 10), trimMat)
     col.position.set(cx, 2.6, 12.35)
     church.add(col)
+    box(0.84, 0.48, 0.84, cx, 0.24, 12.35, trimMat)
+    box(0.88, 0.42, 0.88, cx, 5.36, 12.35, trimMat)
   }
 
   // Facade lancet windows on 4 arms
@@ -133,6 +183,8 @@ export function createOrnateSophiaCathedral(
     [8.6, 8.6],
   ] as [number, number][]) {
     box(4.6, 16.5, 4.6, cx, 8.25, cz, brickMat)
+    box(5.0, 0.42, 5.0, cx, 16.45, cz, trimMat)
+    box(4.85, 0.24, 4.85, cx, 16.75, cz, snowMat)
     const belfry = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 2.2, 12), trimMat)
     belfry.position.set(cx, 17.6, cz)
     church.add(belfry)

@@ -7,6 +7,9 @@ export interface GeorgiaPalette {
   tuffStone: THREE.MeshStandardMaterial
   slateRoof: THREE.MeshStandardMaterial
   granite: THREE.MeshStandardMaterial
+  basalt: THREE.MeshStandardMaterial
+  darkRecess: THREE.MeshStandardMaterial
+  darkOak: THREE.MeshStandardMaterial
   brass: THREE.MeshStandardMaterial
   candleGlow: THREE.MeshStandardMaterial
   fireEmber: THREE.MeshStandardMaterial
@@ -32,10 +35,167 @@ export function createGeorgiaPalette(textures: DioramaTextures): GeorgiaPalette 
       3,
       2,
     ),
+    basalt: applyPbrSet(
+      createMat('#3e434a', { roughness: 0.92, flatShading: true }),
+      'basalt',
+      2,
+      2,
+      { normalScale: 0.85 },
+    ),
+    darkRecess: createMat('#1b1e24', { roughness: 0.95, metalness: 0.05 }),
+    darkOak: createMat('#3d2b1f', { roughness: 0.86, bumpMap: textures.weatheredWoodTex, bumpScale: 0.04 }),
     brass: createMat('#eab95a', { roughness: 0.28, metalness: 0.82 }),
     candleGlow: createMat('#ffd994', { emissive: '#ff9634', emissiveIntensity: 0.64, roughness: 0.38 }),
     fireEmber: createMat('#ffba62', { emissive: '#ff6c22', emissiveIntensity: 1.2, roughness: 0.45 }),
   }
+}
+
+function createArchShape(width: number, totalHeight: number): THREE.Shape {
+  const r = width * 0.5
+  const rectH = Math.max(0.05, totalHeight - r)
+  const shape = new THREE.Shape()
+  shape.moveTo(-r, 0)
+  shape.lineTo(-r, rectH)
+  shape.absarc(0, rectH, r, Math.PI, 0, true)
+  shape.lineTo(r, 0)
+  shape.closePath()
+  return shape
+}
+
+/** Recessed arched lancet window with protruding carved stone pilasters, archivolt molding, and sill. */
+function createRecessedArchedWindow(
+  width: number,
+  height: number,
+  depth: number,
+  frameMat: THREE.MeshStandardMaterial,
+  recessMat: THREE.MeshStandardMaterial,
+  glowMat: THREE.MeshStandardMaterial,
+): THREE.Group {
+  const grp = new THREE.Group()
+  const r = width * 0.5
+  const rectH = Math.max(0.1, height - r)
+  const pilasterW = Math.max(0.1, width * 0.2)
+
+  // Stone pilasters & arched hood molding
+  for (const side of [-1, 1]) {
+    const pilaster = new THREE.Mesh(new THREE.BoxGeometry(pilasterW, rectH, depth), frameMat)
+    pilaster.position.set(side * (r + pilasterW * 0.42), rectH * 0.5, depth * 0.25)
+    grp.add(pilaster)
+  }
+  const archRing = new THREE.Mesh(
+    new THREE.TorusGeometry(r + pilasterW * 0.42, pilasterW * 0.55, 6, 12, Math.PI),
+    frameMat,
+  )
+  archRing.position.set(0, rectH, depth * 0.28)
+  grp.add(archRing)
+
+  const sill = new THREE.Mesh(
+    new THREE.BoxGeometry(width + pilasterW * 2.4, pilasterW * 0.85, depth * 1.2),
+    frameMat,
+  )
+  sill.position.set(0, -pilasterW * 0.3, depth * 0.3)
+  grp.add(sill)
+
+  // Dark recessed jamb cavity
+  const jambGeo = new THREE.ExtrudeGeometry(createArchShape(width, height), {
+    depth: depth * 0.35,
+    bevelEnabled: false,
+  })
+  const jamb = new THREE.Mesh(jambGeo, recessMat)
+  jamb.position.z = -depth * 0.15
+  grp.add(jamb)
+
+  // Recessed glowing arched glass pane
+  const paneGeo = new THREE.ExtrudeGeometry(createArchShape(width * 0.78, height * 0.9), {
+    depth: depth * 0.18,
+    bevelEnabled: false,
+  })
+  const pane = new THREE.Mesh(paneGeo, glowMat)
+  pane.position.set(0, height * 0.04, depth * 0.02)
+  grp.add(pane)
+
+  if (width >= 0.7) {
+    const mullion = new THREE.Mesh(
+      new THREE.BoxGeometry(pilasterW * 0.35, height * 0.85, depth * 0.22),
+      frameMat,
+    )
+    mullion.position.set(0, height * 0.44, depth * 0.16)
+    grp.add(mullion)
+  }
+
+  return grp
+}
+
+/** Recessed Georgian arched stone doorway with stepped archivolt moldings and iron-strapped oak door. */
+function createArchedDoorway(
+  width: number,
+  height: number,
+  depth: number,
+  frameMat: THREE.MeshStandardMaterial,
+  recessMat: THREE.MeshStandardMaterial,
+  doorMat: THREE.MeshStandardMaterial,
+  ironMat: THREE.MeshStandardMaterial,
+): THREE.Group {
+  const grp = new THREE.Group()
+  const r = width * 0.5
+  const rectH = Math.max(0.2, height - r)
+  const trimW = Math.max(0.16, width * 0.16)
+
+  // Outer & inner stepped stone pilasters + archivolts
+  for (const [stepIdx, scale] of [
+    [0, 1.0],
+    [1, 0.58],
+  ] as const) {
+    const wOff = r + trimW * (0.45 + stepIdx * 0.85)
+    const pW = trimW * scale
+    const pD = depth * (0.68 + stepIdx * 0.38)
+    for (const side of [-1, 1]) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(pW, rectH, pD), frameMat)
+      pil.position.set(side * wOff, rectH * 0.5, pD * 0.35)
+      grp.add(pil)
+    }
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(wOff, pW * 0.58, 6, 14, Math.PI), frameMat)
+    arch.position.set(0, rectH, pD * 0.38)
+    grp.add(arch)
+  }
+
+  const keystone = new THREE.Mesh(new THREE.BoxGeometry(trimW * 0.9, trimW * 1.25, depth * 0.95), frameMat)
+  keystone.position.set(0, rectH + r + trimW * 0.95, depth * 0.42)
+  grp.add(keystone)
+
+  // Stone threshold step
+  const threshold = new THREE.Mesh(
+    new THREE.BoxGeometry(width + trimW * 3.4, trimW * 0.75, depth * 1.45),
+    frameMat,
+  )
+  threshold.position.set(0, trimW * 0.25, depth * 0.42)
+  grp.add(threshold)
+
+  // Dark recessed doorway jamb + recessed oak door
+  const recessGeo = new THREE.ExtrudeGeometry(createArchShape(width, height), {
+    depth: depth * 0.3,
+    bevelEnabled: false,
+  })
+  const recess = new THREE.Mesh(recessGeo, recessMat)
+  recess.position.z = -depth * 0.12
+  grp.add(recess)
+
+  const doorGeo = new THREE.ExtrudeGeometry(createArchShape(width * 0.88, height * 0.94), {
+    depth: depth * 0.2,
+    bevelEnabled: false,
+  })
+  const door = new THREE.Mesh(doorGeo, doorMat)
+  door.position.set(0, trimW * 0.3, depth * 0.02)
+  grp.add(door)
+
+  // Iron strap hinges
+  for (const hy of [height * 0.28, height * 0.58]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(width * 0.76, 0.06, depth * 0.08), ironMat)
+    strap.position.set(0, hy, depth * 0.22)
+    grp.add(strap)
+  }
+
+  return grp
 }
 
 /** 1:1 格鲁吉亚圣三一石砌修道院与独立钟楼 (Gergeti-style cross-in-square stone basilica + conical drum spire + arched bell tower). */
@@ -67,20 +227,44 @@ export function createTrinitySanctuary(palette: GeorgiaPalette, glowTex: THREE.T
   addGableCap(14.6, 9.2, 10.1)
   addGableCap(8.6, 13.0, 10.6)
 
-  // Narrow glowing stained arched lancet windows
-  const winGlows: THREE.Mesh[] = []
+  // Recessed arched stained lancet windows with carved stone moldings
   for (const [wx, wy, wz, ry] of [
-    [-2.4, 5.8, 6.08, 0],
-    [2.4, 5.8, 6.08, 0],
-    [0, 6.0, -6.08, Math.PI],
-    [6.82, 5.8, 0, Math.PI / 2],
-    [-6.82, 5.8, 0, -Math.PI / 2],
+    [-2.4, 4.6, 6.02, 0],
+    [2.4, 4.6, 6.02, 0],
+    [0, 4.8, -6.02, Math.PI],
+    [6.76, 4.6, 0, Math.PI / 2],
+    [-6.76, 4.6, 0, -Math.PI / 2],
   ] as [number, number, number, number][]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.5, 0.25), palette.candleGlow)
-    w.position.set(wx, wy, wz)
-    w.rotation.y = ry
-    sanctuary.add(w)
-    winGlows.push(w)
+    const win = createRecessedArchedWindow(
+      0.86,
+      2.55,
+      0.28,
+      palette.tuffStone,
+      palette.darkRecess,
+      palette.candleGlow,
+    )
+    win.position.set(wx, wy, wz)
+    win.rotation.y = ry
+    sanctuary.add(win)
+  }
+
+  // Carved stepped arched doorways on the west (causeway-facing) and south nave portals
+  for (const [dx, dy, dz, ry, dw, dh] of [
+    [-6.76, 1.4, 0, -Math.PI / 2, 1.45, 2.75],
+    [0, 1.4, 6.02, 0, 1.3, 2.55],
+  ] as [number, number, number, number, number, number][]) {
+    const portal = createArchedDoorway(
+      dw,
+      dh,
+      0.34,
+      palette.tuffStone,
+      palette.darkRecess,
+      palette.darkOak,
+      palette.slateRoof,
+    )
+    portal.position.set(dx, dy, dz)
+    portal.rotation.y = ry
+    sanctuary.add(portal)
   }
 
   // Tall 12-faceted central stone drum + iconic steep conical slate spire + Georgian Grapevine Cross
@@ -88,11 +272,17 @@ export function createTrinitySanctuary(palette: GeorgiaPalette, glowTex: THREE.T
   drum.position.y = 12.6
   for (let i = 0; i < 6; i += 1) {
     const a = (i / 6) * Math.PI * 2
-    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.4, 0.25), palette.candleGlow)
-    slit.position.set(Math.cos(a) * 2.46, 12.8, Math.sin(a) * 2.46)
+    const slit = createRecessedArchedWindow(
+      0.44,
+      2.2,
+      0.2,
+      palette.tuffStone,
+      palette.darkRecess,
+      palette.candleGlow,
+    )
+    slit.position.set(Math.cos(a) * 2.42, 11.75, Math.sin(a) * 2.42)
     slit.rotation.y = -a + Math.PI / 2
     sanctuary.add(slit)
-    winGlows.push(slit)
   }
   const spire = new THREE.Mesh(new THREE.ConeGeometry(2.95, 5.6, 12), palette.slateRoof)
   spire.position.y = 18.4
@@ -161,14 +351,66 @@ export function createSvanWatchtower(palette: GeorgiaPalette, glowTex: THREE.Tex
   roof.position.y = height + 3.1
   tower.add(crown, roof)
 
-  const winMat = palette.candleGlow
-  const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, topW + 0.92), winMat)
-  win.position.y = height + 0.75
-  const winSide = new THREE.Mesh(new THREE.BoxGeometry(topW + 0.92, 1.35, 1.1), winMat)
-  winSide.position.y = height + 0.75
+  // Recessed arched watch-gallery windows on all 4 crown faces
+  const crownHalf = (topW + 0.8) * 0.5
+  for (const [wx, wz, ry] of [
+    [0, crownHalf, 0],
+    [0, -crownHalf, Math.PI],
+    [crownHalf, 0, Math.PI / 2],
+    [-crownHalf, 0, -Math.PI / 2],
+  ] as [number, number, number][]) {
+    const crownWin = createRecessedArchedWindow(
+      0.96,
+      1.38,
+      0.24,
+      palette.tuffStone,
+      palette.darkRecess,
+      palette.candleGlow,
+    )
+    crownWin.position.set(wx, height + 0.15, wz)
+    crownWin.rotation.y = ry
+    tower.add(crownWin)
+  }
+
+  // Recessed arched arrow-loop windows along the tapered shaft
+  for (const [wyFrac, ry] of [
+    [0.58, 0],
+    [0.72, Math.PI / 2],
+  ] as [number, number][]) {
+    const wy = height * wyFrac
+    const halfW = THREE.MathUtils.lerp(baseW, topW, wyFrac) * 0.5
+    const slit = createRecessedArchedWindow(
+      0.46,
+      1.25,
+      0.2,
+      palette.tuffStone,
+      palette.darkRecess,
+      palette.candleGlow,
+    )
+    slit.position.set(Math.sin(ry) * halfW, wy, Math.cos(ry) * halfW)
+    slit.rotation.y = ry
+    tower.add(slit)
+  }
+
+  // Classic Svaneti elevated arched doorway with carved stone moldings
+  const doorFrac = 0.22
+  const doorY = height * doorFrac
+  const doorHalfW = THREE.MathUtils.lerp(baseW, topW, doorFrac) * 0.5
+  const doorway = createArchedDoorway(
+    1.05,
+    2.05,
+    0.28,
+    palette.tuffStone,
+    palette.darkRecess,
+    palette.darkOak,
+    palette.slateRoof,
+  )
+  doorway.position.set(0, doorY, doorHalfW)
+  tower.add(doorway)
+
   const halo = makeGlowSprite(glowTex, '#ffbe66', 6.5, 0.22)
   halo.position.y = height + 1.0
-  tower.add(win, winSide, halo)
+  tower.add(halo)
 
   return { tower, halo }
 }
@@ -187,7 +429,7 @@ export function createGeorgianCrossPillar(palette: GeorgiaPalette) {
   return grp
 }
 
-/** 1:1 高加索乌什巴双子圣剑雪峰 (Dramatic twin razor-spire Ushba granite-and-ice massif, rising ~112 m). */
+/** 1:1 高加索乌什巴双子圣剑雪峰 (Dramatic twin razor-spire Ushba craggy basalt-and-snow massif, rising ~112 m). */
 export function createSwordTwinPeaks(glowTex: THREE.Texture) {
   const massif = new THREE.Group()
   massif.name = 'horizon-mountains'
@@ -195,13 +437,17 @@ export function createSwordTwinPeaks(glowTex: THREE.Texture) {
 
   const WIDTH = 380
   const DEPTH = 185
-  const geo = new THREE.PlaneGeometry(WIDTH, DEPTH, 128, 64)
+  const geo = new THREE.PlaneGeometry(WIDTH, DEPTH, 160, 80)
   geo.rotateX(-Math.PI / 2)
   const pos = geo.attributes.position
   const col = new Float32Array(pos.count * 3)
 
+  const snowGeo = new THREE.PlaneGeometry(WIDTH, DEPTH, 160, 80)
+  snowGeo.rotateX(-Math.PI / 2)
+  const snowPos = snowGeo.attributes.position
+
   const screeCol = new THREE.Color('#2c3932')
-  const graniteCol = new THREE.Color('#4d5863')
+  const basaltCol = new THREE.Color('#424a54')
   const iceSnowCol = new THREE.Color('#e8eff6')
   const alpenglowCol = new THREE.Color('#ffd6c4')
   const tmp = new THREE.Color()
@@ -212,13 +458,13 @@ export function createSwordTwinPeaks(glowTex: THREE.Texture) {
     const fallZ = Math.max(0, 1 - Math.pow(Math.abs(vz) / (DEPTH * 0.48), 2.2))
     const fallX = Math.max(0, 1 - Math.pow(Math.abs(vx) / (WIDTH * 0.48), 2.4))
 
-    // Left North Sword Spire (tall dramatic blade at x = -28, z = -12)
+    // Left North Sword Spire (tall dramatic blade at x = -28, z = -8)
     const dLeft = Math.hypot((vx + 28) / 24, (vz + 8) / 26)
-    const spireLeft = Math.max(0, (1 - Math.pow(dLeft, 0.72))) * 106
+    const spireLeft = Math.max(0, 1 - Math.pow(dLeft, 0.72)) * 106
 
     // Right South Sword Spire (twin blade across glacial col at x = +20, z = 2)
     const dRight = Math.hypot((vx - 20) / 22, (vz - 2) / 24)
-    const spireRight = Math.max(0, (1 - Math.pow(dRight, 0.74))) * 94
+    const spireRight = Math.max(0, 1 - Math.pow(dRight, 0.74)) * 94
 
     // Connecting icy saddle col ridge + flanking Caucasus serrated shoulders
     const colRidge = Math.exp(-Math.pow((vx + 4) / 30, 2) - Math.pow((vz + 3) / 14, 2)) * 56
@@ -227,17 +473,26 @@ export function createSwordTwinPeaks(glowTex: THREE.Texture) {
       (Math.abs(Math.sin(vx * 0.042 + 0.6) * Math.cos(vz * 0.055)) * 42 +
         Math.abs(Math.sin(vx * 0.095 - 1.1)) * 18)
 
-    const ridgeSeration = Math.abs(Math.sin(vx * 0.14 + vz * 0.11)) * 6.5 * Math.exp(-Math.pow(vx / 110, 2))
-    const rawH = Math.max(spireLeft, spireRight, colRidge, flanks) + ridgeSeration
+    // Craggy arête ridge relief & glacially-carved couloir gullies
+    const arete1 = (1 - Math.abs(Math.sin(vx * 0.11 + vz * 0.09))) * 8.5
+    const arete2 = (1 - Math.abs(Math.cos(vx * 0.23 - vz * 0.19))) * 4.2
+    const couloir = Math.sin(vx * 0.37 + vz * 0.31) * 2.1
+    const cragRelief = (arete1 + arete2 + couloir) * Math.exp(-Math.pow(vx / 120, 2)) * Math.exp(-Math.pow(vz / 52, 2))
+
+    const rawH = Math.max(spireLeft, spireRight, colRidge, flanks) + cragRelief
     const h = rawH * fallZ * fallX - (1 - fallZ * fallX) * 1.6
     pos.setY(i, h)
+
+    // Snow mantle clings to upper spires, glacial col, and gentler high-altitude shelves
+    const snowLine = 34 + Math.sin(vx * 0.09) * 5 + Math.cos(vz * 0.14) * 3
+    snowPos.setY(i, h > snowLine ? h + 0.32 : h - 1.8)
 
     if (h > 64) {
       tmp.copy(iceSnowCol).lerp(alpenglowCol, Math.min(1, (h - 64) / 36))
     } else if (h > 26) {
-      tmp.copy(graniteCol).lerp(iceSnowCol, Math.min(1, (h - 26) / 28))
+      tmp.copy(basaltCol).lerp(iceSnowCol, Math.min(1, (h - 26) / 28))
     } else {
-      tmp.copy(screeCol).lerp(graniteCol, Math.max(0, Math.min(1, h / 26)))
+      tmp.copy(screeCol).lerp(basaltCol, Math.max(0, Math.min(1, h / 26)))
     }
     col[i * 3] = tmp.r
     col[i * 3 + 1] = tmp.g
@@ -245,13 +500,29 @@ export function createSwordTwinPeaks(glowTex: THREE.Texture) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
   geo.computeVertexNormals()
+  snowGeo.computeVertexNormals()
 
-  const peakMesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }),
+  const rockMat = applyPbrSet(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
+    'basalt',
+    12,
+    8,
+    { useDiffuse: false, normalScale: 0.85 },
   )
+  const peakMesh = new THREE.Mesh(geo, rockMat)
   peakMesh.position.set(0, -0.5, -148)
   massif.add(peakMesh)
+
+  const snowMat = applyPbrSet(
+    new THREE.MeshStandardMaterial({ color: '#eef4fa', roughness: 0.84, metalness: 0.02 }),
+    'snow',
+    10,
+    6,
+    { normalScale: 0.45 },
+  )
+  const snowMesh = new THREE.Mesh(snowGeo, snowMat)
+  snowMesh.position.set(0, -0.5, -148)
+  massif.add(snowMesh)
 
   // Glowing Alpenglow crown halo nestled between the Twin Sword Spires
   const peakHalo = makeGlowSprite(glowTex, '#ffd1b8', 110, 0.24)
@@ -261,7 +532,70 @@ export function createSwordTwinPeaks(glowTex: THREE.Texture) {
   return { massif, peakHalo }
 }
 
-/** 1:1 迪德戈里圣剑碑 (Colossal Didgori monumental medieval bronze-iron broadsword plunged vertically into the mountain ridge). */
+/** Rugged craggy basalt rock outcrop cluster for embedding Didgori monuments. */
+export function createBasaltOutcrop(
+  palette: GeorgiaPalette,
+  radius = 2.0,
+  height = 1.4,
+  seed = 1,
+): THREE.Group {
+  const grp = new THREE.Group()
+  grp.name = 'georgia-basalt-outcrop'
+  const count = radius > 6 ? 9 : 5
+  for (let i = 0; i < count; i += 1) {
+    const a = (i / count) * Math.PI * 2 + seed * 0.73
+    const dist = i === 0 ? 0 : radius * (0.28 + ((i * 37 + seed * 13) % 55) / 100)
+    const r = radius * (i === 0 ? 0.56 : 0.3 + ((i * 23 + seed * 7) % 28) / 100)
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), palette.basalt)
+    const sy = (height / Math.max(0.5, radius)) * (0.75 + ((i * 19 + seed) % 45) / 100)
+    rock.scale.set(1.15, sy, 0.92)
+    rock.rotation.set(
+      (((i * 17 + seed) % 10) - 5) * 0.08,
+      a * 1.3,
+      (((i * 29 + seed) % 10) - 5) * 0.08,
+    )
+    rock.position.set(Math.cos(a) * dist, height * 0.28, Math.sin(a) * dist)
+    grp.add(rock)
+  }
+  return grp
+}
+
+function createBeveledFulleredBladeGeo(bladeW: number, bladeH: number): THREE.ExtrudeGeometry {
+  const w2 = bladeW * 0.5
+  const t2 = bladeW * 0.17
+  const shape = new THREE.Shape()
+  shape.moveTo(-w2, 0)
+  shape.lineTo(-w2 * 0.42, t2)
+  shape.lineTo(-w2 * 0.16, t2 * 0.44)
+  shape.lineTo(w2 * 0.16, t2 * 0.44)
+  shape.lineTo(w2 * 0.42, t2)
+  shape.lineTo(w2, 0)
+  shape.lineTo(w2 * 0.42, -t2)
+  shape.lineTo(w2 * 0.16, -t2 * 0.44)
+  shape.lineTo(-w2 * 0.16, -t2 * 0.44)
+  shape.lineTo(-w2 * 0.42, -t2)
+  shape.closePath()
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: bladeH,
+    steps: 6,
+    bevelEnabled: false,
+  })
+  geo.rotateX(-Math.PI / 2)
+
+  // Subtle taper toward the plunge base
+  const pos = geo.attributes.position
+  for (let i = 0; i < pos.count; i += 1) {
+    const y = pos.getY(i)
+    const frac = Math.max(0, Math.min(1, y / bladeH))
+    const taper = 0.72 + frac * 0.28
+    pos.setX(i, pos.getX(i) * taper)
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+
+/** 1:1 迪德戈里圣剑碑 (Colossal Didgori monumental medieval bronze-iron broadsword plunged into rugged basalt rock). */
 export function createColossalSword(
   palette: GeorgiaPalette,
   glowTex: THREE.Texture,
@@ -272,52 +606,89 @@ export function createColossalSword(
   const sword = new THREE.Group()
   sword.name = 'georgia-didgori-giant-sword'
 
-  const steelMat = createMat('#565e68', { roughness: 0.28, metalness: 0.82 })
-  const fullerMat = createMat('#c99c52', { roughness: 0.34, metalness: 0.78 })
+  const steelMat = createMat('#636c78', { roughness: 0.24, metalness: 0.86 })
+  const fullerMat = createMat('#b88b46', { roughness: 0.34, metalness: 0.78 })
+  const leatherMat = createMat('#3a271f', { roughness: 0.88, metalness: 0.04 })
   const runeGlowMat = createMat('#ffd38c', { emissive: '#ff9634', emissiveIntensity: 0.45, roughness: 0.32 })
 
   const bladeH = height * 0.72
-  const bladeW = height * 0.068
+  const bladeW = height * 0.072
   const guardY = bladeH
 
-  // Four-sided diamond beveled broadsword blade plunging deep into hillside earth
-  const blade = new THREE.Mesh(new THREE.CylinderGeometry(bladeW * 0.65, bladeW * 0.95, bladeH, 4), steelMat)
-  blade.rotation.y = Math.PI / 4
-  blade.scale.set(1.0, 1, 0.34)
-  blade.position.y = bladeH * 0.5 - 0.6
+  // Beveled fullered steel broadsword blade plunging into basalt outcrop
+  const blade = new THREE.Mesh(createBeveledFulleredBladeGeo(bladeW, bladeH), steelMat)
+  blade.position.y = -0.5
   sword.add(blade)
 
-  // Central bronze fuller spine & glowing rune strip running up the blade axis
-  const fuller = new THREE.Mesh(new THREE.BoxGeometry(bladeW * 0.24, bladeH * 0.92, bladeW * 0.46), fullerMat)
-  fuller.position.y = bladeH * 0.48
-  const runeLine = new THREE.Mesh(new THREE.BoxGeometry(bladeW * 0.12, bladeH * 0.68, bladeW * 0.5), runeGlowMat)
+  // Bronze fuller spine inlay & glowing rune strip seated inside the recessed fuller channel
+  const fuller = new THREE.Mesh(new THREE.BoxGeometry(bladeW * 0.22, bladeH * 0.88, bladeW * 0.16), fullerMat)
+  fuller.position.y = bladeH * 0.47
+  const runeLine = new THREE.Mesh(new THREE.BoxGeometry(bladeW * 0.1, bladeH * 0.66, bladeW * 0.19), runeGlowMat)
   runeLine.position.y = bladeH * 0.54
   sword.add(fuller, runeLine)
 
-  // Sculpted wide curved Georgian crossguard + central embossed bronze boss
-  const guardW = height * 0.23
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(guardW, bladeW * 0.62, bladeW * 0.65), palette.brass)
-  guard.position.y = guardY
-  for (const side of [-1, 1]) {
-    const quillon = new THREE.Mesh(new THREE.ConeGeometry(bladeW * 0.36, guardW * 0.18, 6), palette.brass)
-    quillon.rotation.z = side * -Math.PI / 2
-    quillon.position.set(side * (guardW * 0.54), guardY + 0.08, 0)
-    sword.add(quillon)
-  }
-  const boss = new THREE.Mesh(new THREE.SphereGeometry(bladeW * 0.5, 10, 8), palette.brass)
-  boss.scale.set(1, 1, 0.65)
-  boss.position.y = guardY
-  sword.add(guard, boss)
+  // Ornate curved Georgian bronze crossguard with ricasso collar, flared quillons & embossed boss
+  const guardW = height * 0.24
+  const ricasso = new THREE.Mesh(new THREE.BoxGeometry(bladeW * 1.18, bladeW * 0.45, bladeW * 0.52), palette.brass)
+  ricasso.position.y = guardY - bladeW * 0.28
+  sword.add(ricasso)
 
-  // Fluted hilt grip & multifaceted octagonal pommel crown
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(guardW * 0.5, bladeW * 0.46, bladeW * 0.54), palette.brass)
+    arm.position.set(side * guardW * 0.24, guardY + bladeW * 0.06, 0)
+    arm.rotation.z = side * 0.12
+
+    const quillon = new THREE.Mesh(new THREE.ConeGeometry(bladeW * 0.34, guardW * 0.16, 6), palette.brass)
+    quillon.rotation.z = side * -Math.PI / 2.2
+    quillon.position.set(side * (guardW * 0.53), guardY + bladeW * 0.2, 0)
+
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(bladeW * 0.2, 8, 6), palette.brass)
+    finial.position.set(side * (guardW * 0.61), guardY + bladeW * 0.24, 0)
+    sword.add(arm, quillon, finial)
+  }
+
+  const boss = new THREE.Mesh(new THREE.CylinderGeometry(bladeW * 0.52, bladeW * 0.52, bladeW * 0.68, 10), palette.brass)
+  boss.rotation.x = Math.PI / 2
+  boss.position.y = guardY
+  const bossRing = new THREE.Mesh(new THREE.TorusGeometry(bladeW * 0.44, bladeW * 0.09, 6, 12), fullerMat)
+  bossRing.position.set(0, guardY, bladeW * 0.34)
+  const bossRingBack = bossRing.clone()
+  bossRingBack.position.z = -bladeW * 0.34
+  sword.add(boss, bossRing, bossRingBack)
+
+  // Leather-wrapped tapered hilt grip with bronze wire wrap rings
   const gripH = height * 0.16
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(bladeW * 0.26, bladeW * 0.34, gripH, 8), steelMat)
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(bladeW * 0.25, bladeW * 0.33, gripH, 10), leatherMat)
   grip.position.y = guardY + gripH * 0.5
-  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(bladeW * 0.56, 0), palette.brass)
-  pommel.position.y = guardY + gripH + bladeW * 0.42
+  sword.add(grip)
+
+  const wrapCount = 5
+  for (let w = 0; w < wrapCount; w += 1) {
+    const frac = (w + 0.5) / wrapCount
+    const ringR = THREE.MathUtils.lerp(bladeW * 0.33, bladeW * 0.25, frac)
+    const wrapRing = new THREE.Mesh(new THREE.TorusGeometry(ringR, bladeW * 0.045, 6, 12), palette.brass)
+    wrapRing.rotation.x = Math.PI / 2
+    wrapRing.position.y = guardY + frac * gripH
+    sword.add(wrapRing)
+  }
+
+  // Flared bronze pommel collar + faceted wheel pommel + finial
+  const pommelY = guardY + gripH + bladeW * 0.42
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(bladeW * 0.36, bladeW * 0.25, bladeW * 0.26, 8), palette.brass)
+  collar.position.y = guardY + gripH + bladeW * 0.08
+  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(bladeW * 0.54, bladeW * 0.54, bladeW * 0.38, 8), palette.brass)
+  pommel.rotation.x = Math.PI / 2
+  pommel.position.y = pommelY
+  const pommelCap = new THREE.Mesh(new THREE.OctahedronGeometry(bladeW * 0.24, 0), palette.brass)
+  pommelCap.position.y = pommelY + bladeW * 0.58
+
   const halo = makeGlowSprite(glowTex, '#ffd086', height * 0.45, 0.14)
   halo.position.y = guardY
-  sword.add(grip, pommel, halo)
+  sword.add(collar, pommel, pommelCap, halo)
+
+  // Rugged basalt rock outcrop collar at the plunge base
+  const baseRock = createBasaltOutcrop(palette, bladeW * 2.1, bladeW * 1.45, Math.round(height * 13))
+  sword.add(baseRock)
 
   sword.rotation.set(tiltX, 0, tiltZ)
   return { sword, runeGlowMat, halo }

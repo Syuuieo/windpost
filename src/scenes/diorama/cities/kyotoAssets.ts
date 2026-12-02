@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { createMat, makeGlowSprite } from '../materials'
 import { applyPbrSet } from '../pbrMaterials'
 import type { DioramaTextures } from '../types'
+import { createSakuraCluster } from './foliageKit'
 
 export interface KyotoPalette {
   vermilion: THREE.MeshStandardMaterial
@@ -52,20 +53,67 @@ function addUpturnedTimberRoof(
   const bd = depth * 0.5
   const tw = bw * 0.38
   const td = bd * 0.38
-  const verts = new Float32Array([
-    -bw, 0, -bd, bw, 0, -bd, bw, 0, bd, -bw, 0, bd,
-    -tw, height, -td, tw, height, -td, tw, height, td, -tw, height, td,
-  ])
-  const idx = [
-    0, 4, 5, 0, 5, 1,
-    1, 5, 6, 1, 6, 2,
-    2, 6, 7, 2, 7, 3,
-    3, 7, 4, 3, 4, 0,
-    4, 7, 6, 4, 6, 5,
-    0, 1, 2, 0, 2, 3,
-  ]
+  const positions: number[] = []
+  const uvs: number[] = []
+  const idx: number[] = []
+
+  const pushQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+    uv3: [number, number],
+  ) => {
+    const base = positions.length / 3
+    positions.push(...p0, ...p1, ...p2, ...p3)
+    uvs.push(...uv0, ...uv1, ...uv2, ...uv3)
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
+  }
+
+  const slopeVFrontBack = Math.hypot(bd - td, height) / Math.max(0.001, width)
+  const slopeVSide = Math.hypot(bw - tw, height) / Math.max(0.001, depth)
+  const uTopFbMin = 0.5 - tw / Math.max(0.001, width)
+  const uTopFbMax = 0.5 + tw / Math.max(0.001, width)
+  const uTopSideMin = 0.5 - td / Math.max(0.001, depth)
+  const uTopSideMax = 0.5 + td / Math.max(0.001, depth)
+
+  // Back slope (-Z)
+  pushQuad(
+    [-bw, 0, -bd], [-tw, height, -td], [tw, height, -td], [bw, 0, -bd],
+    [1, 0], [uTopFbMax, slopeVFrontBack], [uTopFbMin, slopeVFrontBack], [0, 0],
+  )
+  // Right slope (+X)
+  pushQuad(
+    [bw, 0, -bd], [tw, height, -td], [tw, height, td], [bw, 0, bd],
+    [0, 0], [uTopSideMin, slopeVSide], [uTopSideMax, slopeVSide], [1, 0],
+  )
+  // Front slope (+Z)
+  pushQuad(
+    [bw, 0, bd], [tw, height, td], [-tw, height, td], [-bw, 0, bd],
+    [1, 0], [uTopFbMax, slopeVFrontBack], [uTopFbMin, slopeVFrontBack], [0, 0],
+  )
+  // Left slope (-X)
+  pushQuad(
+    [-bw, 0, bd], [-tw, height, td], [-tw, height, -td], [-bw, 0, -bd],
+    [0, 0], [uTopSideMax, slopeVSide], [uTopSideMin, slopeVSide], [1, 0],
+  )
+  // Top ridge cap (+Y)
+  pushQuad(
+    [-tw, height, -td], [-tw, height, td], [tw, height, td], [tw, height, -td],
+    [uTopFbMin, uTopSideMin], [uTopFbMin, uTopSideMax], [uTopFbMax, uTopSideMax], [uTopFbMax, uTopSideMin],
+  )
+  // Bottom cap (-Y)
+  pushQuad(
+    [-bw, 0, -bd], [bw, 0, -bd], [bw, 0, bd], [-bw, 0, bd],
+    [0, 0], [1, 0], [1, 1], [0, 1],
+  )
+
   const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3))
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geo.setIndex(idx)
   geo.computeVertexNormals()
   const hip = new THREE.Mesh(geo, palette.slateRoof)
@@ -394,24 +442,12 @@ export function createWeepingSakura(seedInit: number, scale = 1.0) {
   const canopy = new THREE.Group()
   canopy.position.set(lean * 1.15, 4.95 * scale, 0)
 
-  const addBlossomSpray = (cx: number, cy: number, cz: number, spread: number, count: number) => {
-    for (let k = 0; k < count; k += 1) {
-      const a = rand() * Math.PI * 2
-      const d = Math.pow(rand(), 0.6) * spread
-      const rad = (0.34 + rand() * 0.36) * scale
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(rad, 0), bloomMats[(k + Math.floor(rand() * 4)) % bloomMats.length])
-      puff.position.set(
-        cx + Math.cos(a) * d,
-        cy + (rand() - 0.35) * spread * 0.55,
-        cz + Math.sin(a) * d,
-      )
-      puff.rotation.set(rand() * 3, rand() * 3, rand() * 3)
-      puff.scale.set(1.25 + rand() * 0.35, 0.72 + rand() * 0.28, 1.15 + rand() * 0.3)
-      canopy.add(puff)
-    }
-  }
+  // Lush instanced sakura blossom crown from foliageKit
+  const blossomCrown = createSakuraCluster(scale * 1.45, seedInit)
+  blossomCrown.position.set(0, -1.6 * scale, 0)
+  canopy.add(blossomCrown)
 
-  // Radial twisting primary boughs + tiered airy blossom sprays + delicate drooping blossom twigs
+  // Radial twisting primary boughs + delicate drooping blossom twigs
   const boughCount = 6
   for (let b = 0; b < boughCount; b += 1) {
     const a = (b / boughCount) * Math.PI * 2 + (rand() - 0.5) * 0.38
@@ -423,11 +459,6 @@ export function createWeepingSakura(seedInit: number, scale = 1.0) {
       new THREE.Vector3(Math.cos(a) * reach, rise * 0.42, Math.sin(a) * reach),
     ])
     canopy.add(new THREE.Mesh(new THREE.TubeGeometry(bCurve, 10, 0.11 * scale, 6, false), barkMat))
-
-    const mid = bCurve.getPoint(0.55)
-    const tip = bCurve.getPoint(0.95)
-    addBlossomSpray(mid.x, mid.y + 0.35 * scale, mid.z, 1.05 * scale, 7)
-    addBlossomSpray(tip.x, tip.y + 0.25 * scale, tip.z, 1.25 * scale, 9)
 
     // Delicate slender weeping twigs dotted with small staggered blossom buds
     for (let w = 0; w < 3; w += 1) {
@@ -454,9 +485,6 @@ export function createWeepingSakura(seedInit: number, scale = 1.0) {
       }
     }
   }
-
-  // Summit crown spray
-  addBlossomSpray(0, 1.45 * scale, 0, 1.55 * scale, 11)
 
   tree.add(canopy)
   return { tree, canopy }

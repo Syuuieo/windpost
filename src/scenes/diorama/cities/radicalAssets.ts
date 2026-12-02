@@ -3,6 +3,15 @@ import { createMat, makeGlowSprite } from '../materials'
 import { createPerimeterFacadeTextures } from './cityKit'
 import type { HaussmannTextures } from './parisAssets'
 
+let cachedBaroqueFacadeTextures: ReturnType<typeof createPerimeterFacadeTextures> | undefined
+
+function getHarbinBaroqueFacadeTextures() {
+  if (cachedBaroqueFacadeTextures === undefined) {
+    cachedBaroqueFacadeTextures = createPerimeterFacadeTextures()
+  }
+  return cachedBaroqueFacadeTextures
+}
+
 /** Russian Baroque Central-Street building for Harbin with stucco pilasters, arched shopfronts, corner onion cupola & snow-topped roof. */
 export function createHarbinBaroqueBuilding(
   opts: {
@@ -24,7 +33,7 @@ export function createHarbinBaroqueBuilding(
   const group = new THREE.Group()
   group.name = 'harbin-baroque-building'
 
-  const tex = createPerimeterFacadeTextures()
+  const tex = getHarbinBaroqueFacadeTextures()
   const wallMat = tex
     ? new THREE.MeshStandardMaterial({
         color: opts.wallTint ?? '#8fa692',

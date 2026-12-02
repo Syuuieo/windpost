@@ -4,13 +4,14 @@ import { applyPbrSet } from '../pbrMaterials'
 import type { DioramaBuilderCtx } from '../types'
 import { buildContinuousRailing, buildStreetLampRow, createGlidingBirds, type CityRailSegment } from './cityKit'
 import {
+  createGeothermalPool,
   createGlacialIceberg,
   createHallgrimurCliffLighthouse,
   createIcelandicAFrameCabin,
   createIcelandicTurfCottage,
+  createNordicHarborBoat,
   createSculptedWhale,
 } from './icelandAssets'
-import { createGeothermalPool, createNordicHarborBoat } from './radicalAssets'
 
 /**
  * 冰岛 · 雷克雅未克极光峡湾（从零彻底重构，1:1 原生米制）：
@@ -75,7 +76,13 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
   ridgeGeo.computeVertexNormals()
   const farRidge = new THREE.Mesh(
     ridgeGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true }),
+    applyPbrSet(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true }),
+      'basalt',
+      24,
+      8,
+      { useDiffuse: false, normalScale: 0.5 },
+    ),
   )
   farRidge.position.set(0, -1.5, 224)
   horizonMountains.add(farRidge)
@@ -84,7 +91,9 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
   // -------------------------------------------------------------------------
   // 2. 起伏玄武岩苔原雪岸（z = -180 .. +12，自然曲线海岸 + 后方起坡）
   // -------------------------------------------------------------------------
-  const snowMat = applyPbrSet(createMat('#dbe6f0', { roughness: 0.92 }), 'snow', 28, 12)
+  const snowMat = applyPbrSet(createMat('#dbe6f0', { roughness: 0.92 }), 'snow', 3.5, 3.5, {
+    normalScale: 0.45,
+  })
   const coastGeo = new THREE.PlaneGeometry(440, 190, 100, 40)
   coastGeo.rotateX(-Math.PI / 2)
   const cPos = coastGeo.attributes.position
@@ -126,7 +135,13 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
   coastGeo.computeVertexNormals()
   const coastMesh = new THREE.Mesh(
     coastGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
+    applyPbrSet(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }),
+      'basalt',
+      26,
+      12,
+      { useDiffuse: false, normalScale: 0.55 },
+    ),
   )
   coastMesh.name = 'open-horizon-ground'
   coastMesh.position.set(0, 0, -78)
@@ -214,8 +229,16 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
   // -------------------------------------------------------------------------
   // 5. 左前玄武岩海岬 + 哈尔格林姆斯阶梯管风琴灯塔（奇遇 lighthouse）
   // -------------------------------------------------------------------------
-  const basaltMat = createMat('#252e38', { roughness: 0.9, flatShading: true })
-  const basaltLightMat = createMat('#34404d', { roughness: 0.88, flatShading: true })
+  const basaltMat = applyPbrSet(createMat('#252e38', { roughness: 0.9, flatShading: true }), 'basalt', 2.5, 2.5, {
+    normalScale: 0.75,
+  })
+  const basaltLightMat = applyPbrSet(
+    createMat('#34404d', { roughness: 0.88, flatShading: true }),
+    'basalt',
+    2,
+    3,
+    { normalScale: 0.7 },
+  )
 
   // Organic multi-tier basalt headland extending from shore into the fjord
   const headland = new THREE.Group()
@@ -314,7 +337,7 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
     g.add(cottage)
   }
 
-  const geothermalPool = createGeothermalPool(ctx.textures.glowHalo)
+  const { pool: geothermalPool, tickSteam, steamPoints } = createGeothermalPool(ctx.textures.glowHalo)
   geothermalPool.position.set(6, SHORE_Y + 0.05, -10)
   g.add(geothermalPool)
 
@@ -538,6 +561,7 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
 
   ctx.addTick((time, dt) => {
     tickBirds(time)
+    tickSteam(time)
     boatA.position.y = WATER_Y + 0.12 + Math.sin(time * 1.2) * 0.07
     boatA.rotation.z = Math.sin(time * 0.9) * 0.03
     boatB.position.y = WATER_Y + 0.12 + Math.cos(time * 1.1) * 0.07
@@ -600,4 +624,10 @@ export function buildIcelandCity(ctx: DioramaBuilderCtx) {
   coastMesh.castShadow = false
   for (const aurora of auroraLayers) aurora.castShadow = false
   halo.castShadow = false
+  steamPoints.castShadow = false
+  steamPoints.receiveShadow = false
+  beamPivot.traverse((o) => {
+    o.castShadow = false
+    o.receiveShadow = false
+  })
 }

@@ -215,6 +215,52 @@ export interface HaussmannBuildingOpts {
   hasCafeAwning?: boolean
 }
 
+interface HaussmannMaterialPool {
+  trimMat: THREE.MeshStandardMaterial
+  ironMat: THREE.MeshStandardMaterial
+  shopWindowMat: THREE.MeshStandardMaterial
+  mansardMat: THREE.MeshStandardMaterial
+  awningMat: THREE.MeshStandardMaterial
+  chimneyMat: THREE.MeshStandardMaterial
+  limestoneByTint: Map<string, THREE.MeshStandardMaterial>
+  storefrontByColor: Map<string, THREE.MeshStandardMaterial>
+}
+
+const haussmannMaterialPools = new WeakMap<HaussmannTextures, HaussmannMaterialPool>()
+
+function getHaussmannMaterialPool(textures: HaussmannTextures): HaussmannMaterialPool {
+  const cached = haussmannMaterialPools.get(textures)
+  if (cached) return cached
+
+  const pool: HaussmannMaterialPool = {
+    trimMat: createMat('#e5dccb', { roughness: 0.78 }),
+    ironMat: createMat('#1b1d22', { roughness: 0.45, metalness: 0.72 }),
+    shopWindowMat: createMat('#ffd48a', {
+      emissive: '#ffb258',
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    }),
+    mansardMat: applyPbrSet(
+      new THREE.MeshStandardMaterial({
+        color: '#3a4454',
+        map: textures.mansardMap,
+        roughness: 0.62,
+        metalness: 0.25,
+      }),
+      'slate',
+      3,
+      1,
+      { useDiffuse: false, normalScale: 0.55 },
+    ),
+    awningMat: createMat('#7a242c', { roughness: 0.88 }),
+    chimneyMat: createMat('#b86b52', { roughness: 0.88 }),
+    limestoneByTint: new Map(),
+    storefrontByColor: new Map(),
+  }
+  haussmannMaterialPools.set(textures, pool)
+  return pool
+}
+
 /** Builds a detailed Parisian Haussmann limestone block with ground-floor bistro, cornices, wrought-iron balconies, mansard roof, dormers & chimneys. */
 export function createHaussmannBuilding(
   textures: HaussmannTextures,
@@ -231,38 +277,32 @@ export function createHaussmannBuilding(
   const group = new THREE.Group()
   group.name = 'haussmann-building'
 
-  const limestoneMat = new THREE.MeshStandardMaterial({
-    color: opts.tint ?? '#e2d7c4',
-    map: textures.facadeMap,
-    emissive: new THREE.Color('#ffbd6b'),
-    emissiveMap: textures.facadeEmissive,
-    emissiveIntensity: 0.72,
-    bumpMap: textures.facadeBump,
-    bumpScale: 0.08,
-    roughness: 0.82,
-    metalness: 0.04,
-  })
+  const pool = getHaussmannMaterialPool(textures)
+  const tint = opts.tint ?? '#e2d7c4'
+  let limestoneMat = pool.limestoneByTint.get(tint)
+  if (!limestoneMat) {
+    limestoneMat = new THREE.MeshStandardMaterial({
+      color: tint,
+      map: textures.facadeMap,
+      emissive: new THREE.Color('#ffbd6b'),
+      emissiveMap: textures.facadeEmissive,
+      emissiveIntensity: 0.72,
+      bumpMap: textures.facadeBump,
+      bumpScale: 0.08,
+      roughness: 0.82,
+      metalness: 0.04,
+    })
+    pool.limestoneByTint.set(tint, limestoneMat)
+  }
 
-  const trimMat = createMat('#e5dccb', { roughness: 0.78 })
-  const ironMat = createMat('#1b1d22', { roughness: 0.45, metalness: 0.72 })
-  const storefrontMat = createMat(opts.storefrontColor ?? '#2f1e22', { roughness: 0.58 })
-  const shopWindowMat = createMat('#ffd48a', {
-    emissive: '#ffb258',
-    emissiveIntensity: 0.95,
-    roughness: 0.2,
-  })
-  const mansardMat = applyPbrSet(
-    new THREE.MeshStandardMaterial({
-      color: '#3a4454',
-      map: textures.mansardMap,
-      roughness: 0.62,
-      metalness: 0.25,
-    }),
-    'slate',
-    3,
-    1,
-    { useDiffuse: false, normalScale: 0.55 },
-  )
+  const storefrontColor = opts.storefrontColor ?? '#2f1e22'
+  let storefrontMat = pool.storefrontByColor.get(storefrontColor)
+  if (!storefrontMat) {
+    storefrontMat = createMat(storefrontColor, { roughness: 0.58 })
+    pool.storefrontByColor.set(storefrontColor, storefrontMat)
+  }
+
+  const { trimMat, ironMat, shopWindowMat, mansardMat, awningMat, chimneyMat } = pool
 
   // Ground floor storefront plinth
   const groundBody = new THREE.Mesh(
@@ -286,7 +326,6 @@ export function createHaussmannBuilding(
       group.add(pane)
     }
     if (opts.hasCafeAwning && side === 1) {
-      const awningMat = createMat('#7a242c', { roughness: 0.88 })
       const awning = new THREE.Mesh(new THREE.BoxGeometry(width - 1.2, 0.14, 1.8), awningMat)
       awning.position.set(0, 2.95, depth / 2 + 0.85)
       awning.rotation.x = 0.28
@@ -356,7 +395,6 @@ export function createHaussmannBuilding(
   }
 
   // Terracotta Parisian chimney stacks
-  const chimneyMat = createMat('#b86b52', { roughness: 0.88 })
   for (const cx of [-width * 0.28, width * 0.28]) {
     const stack = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.7), trimMat)
     stack.position.set(cx, groundHeight + upperHeight + mansardHeight + 0.55, 0)

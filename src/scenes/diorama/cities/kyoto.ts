@@ -6,14 +6,15 @@ import {
   buildContinuousRailing,
   createCityPbrMaterials,
   createGlidingBirds,
+  createSoftParticleTexture,
   type CityRailSegment,
 } from './cityKit'
 import { createShoreReedClump } from './daliAssets'
+import { createLayeredCedar, createRegionalSeating } from './foliageKit'
 import {
   createBambooClump,
   createBellPavilion,
   createFiveTierPagoda,
-  createKyotoCedar,
   createKyotoPalette,
   createSenbonToriiPath,
   createStoneChozuya,
@@ -21,7 +22,6 @@ import {
   createVermilionArchBridge,
   createWeepingSakura,
 } from './kyotoAssets'
-import { createParisianBench } from './parisAssets'
 
 /**
  * 京都 · 暮春樱花古寺（1:1 原生米制重造）：
@@ -68,7 +68,7 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
   const openGround = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), mossGrassMat)
   openGround.name = 'open-horizon-ground'
   openGround.rotation.x = -Math.PI / 2
-  openGround.position.set(0, -0.02, -40)
+  openGround.position.set(0, -0.52, -40)
   openGround.receiveShadow = true
   g.add(openGround)
 
@@ -240,7 +240,7 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
   chozuya.rotation.y = 0.35
   g.add(chozuya)
 
-  const bench = createParisianBench()
+  const bench = createRegionalSeating('kyoto')
   bench.position.set(5.2, NEAR_PROMENADE_Y, 9.6)
   bench.rotation.y = Math.PI
   g.add(bench)
@@ -333,23 +333,7 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
   const petalGeo = new THREE.BufferGeometry()
   petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3))
   petalGeo.setAttribute('color', new THREE.BufferAttribute(petalCol, 3))
-  let petalTex: THREE.Texture = ctx.textures.glowHalo
-  if (typeof document !== 'undefined') {
-    const canvas = document.createElement('canvas')
-    canvas.width = 32
-    canvas.height = 32
-    const c2d = canvas.getContext('2d')
-    if (c2d) {
-      c2d.fillStyle = '#ffffff'
-      c2d.beginPath()
-      c2d.ellipse(16, 16, 11, 6.5, 0.4, 0, Math.PI * 2)
-      c2d.fill()
-      const tex = new THREE.CanvasTexture(canvas)
-      tex.needsUpdate = true
-      petalTex = tex
-      ctx.addDisposeHook?.(() => tex.dispose())
-    }
-  }
+  const petalTex = createSoftParticleTexture('petal')
   const sakuraPetals = new THREE.Points(
     petalGeo,
     new THREE.PointsMaterial({
@@ -357,7 +341,7 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
       map: petalTex,
       vertexColors: true,
       transparent: true,
-      alphaTest: 0.15,
+      alphaTest: 0.05,
       opacity: 0.85,
       depthWrite: false,
     }),
@@ -373,7 +357,7 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
     [38, -38, 11.8], [41, -49, 13.2], [-46, -56, 13.5], [12, -62, 13.6], [-26, -66, 12.8],
   ]
   cedarCoords.forEach(([cx, cz, ch], idx) => {
-    const cedar = createKyotoCedar(ch, idx)
+    const cedar = createLayeredCedar(ch, false, idx + 1)
     cedar.position.set(cx, Math.max(0, sampleHillHeight(cx, cz)) - 0.15, cz)
     g.add(cedar)
   })
@@ -567,7 +551,7 @@ export function buildKyotoCity(ctx: DioramaBuilderCtx) {
       const kz = -7.6 + Math.sin(a * 1.8) * 6.5
       const dx = Math.cos(a) * 8.5
       const dz = Math.cos(a * 1.8) * 11.7
-      koi.position.set(kx, WATER_Y - 0.14, kz)
+      koi.position.set(kx, WATER_Y - 0.01 + Math.sin(t * 2.4 + idx * 1.7) * 0.015, kz)
       koi.rotation.y = Math.atan2(-dz, dx)
     })
 
