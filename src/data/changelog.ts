@@ -1,4 +1,4 @@
-export const APP_VERSION = '5.1.2'
+export const APP_VERSION = '6.0.0'
 
 export interface ChangelogEntry {
   version: string
@@ -8,6 +8,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '6.0.0',
+    date: '2026-12-02',
+    title: '6.0 全站交互联动、3D 行星地球重造与 12 奇境美术精雕',
+    items: [
+      '3D 行星地球仪重造：离线烘焙 2K 地球卫星地貌、切线空间山脉法线、精确海陆掩码、全球都市夜灯与旋涡气旋云图；升级 ACES 色调映射、太阳切向云层地表投影、夜半球极地极光、瑞利/米氏双层大气、2,200 颗闪烁星穹、纤细琥珀金光学信标与立体对流地心剖面。',
+      '共享 3D 渲染与美术基建：修复 `applyPbrSet` 覆盖自定义贴图并替换空白灰岩贴图，新增大理石/玄武岩/沙漠 1K PBR 与各向异性过滤；扩展全城方向光阴影视锥并启用 4× MSAA 后处理与 sRGB 电影分级；重造 `0.78m` 精雕石栏杆、柔光粒子贴图与 `foliageKit` 3D 植被及地域座椅。',
+      '12 座奇境深度重雕与精修：修复罗马斗兽场外立面反转并挖通古泉倒影池，重雕摩艾石像群与海岸玄武岩悬崖、吉萨伏卧狮身人面像、阿格拉莫卧儿四分庭院、格里菲斯优雅剪影舞者与 `HOLLYWOOD` 钢架、巴黎耶拿桥拱与青铜棕铁塔、哈尔滨 Kokoshnik 拱与六角雪晶、冰岛旋转灯塔光束与座头鲸、京都青石瓦顶、大理正面朝湖白族院落、圣剑山巨剑与地心熔岩 PMREM 反射。',
+      'UI/交互与跨模块闭环：抽离零 3D 冷启动的全局纪念册抽屉 `GlobalAlbumDrawer` 与 `sessionState` 持久化，统一 `1.5px` 线框 SVG 图标库、三层衬线排印、`z-index` 阶梯与 `modalStack` 弹窗栈，补全 `SignalViewer` 6 种城市签名特效及 `CloudDiveOverlay` 首帧 `ready` 握手过渡。',
+    ],
+  },
   {
     version: '5.1.2',
     date: '2026-11-29',
