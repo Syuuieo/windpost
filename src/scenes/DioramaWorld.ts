@@ -26,7 +26,11 @@ import {
   disposeDioramaTextures,
   type SkyDomeHandle,
 } from './diorama/materials'
-import { disposePbrCache } from './diorama/pbrMaterials'
+import {
+  applyPbrRainWetness,
+  disposePbrCache,
+  setPbrMaxAnisotropy,
+} from './diorama/pbrMaterials'
 import { DioramaWeatherSystem } from './diorama/weather'
 import { echoAnchorsFor, type EchoTokenEvent, type EchoTokenPayload } from './diorama/echoTokens'
 import {
@@ -251,6 +255,8 @@ export class DioramaWorld {
   private readonly currentSunDir = new THREE.Vector3(-0.04, 0.115, -0.99).normalize()
   private readonly tmpSunWorld = new THREE.Vector3()
   private readonly tmpRegionColor = new THREE.Color()
+  private readonly tmpRegionDir = new THREE.Vector3()
+  private lastRainWetness = -1
   private cachedDomRect: DOMRect | null = null
   private lastHoverPickAt = 0
 
@@ -381,7 +387,7 @@ export class DioramaWorld {
     this.lowQuality = this.resolveLowQuality()
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.lowQuality,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
     })
@@ -391,6 +397,7 @@ export class DioramaWorld {
     this.renderer.toneMappingExposure = 0.92
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
+    setPbrMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy())
 
     const dom = this.renderer.domElement
     dom.style.position = 'absolute'
@@ -409,9 +416,17 @@ export class DioramaWorld {
 
     const initW = Math.max(2, host.clientWidth)
     const initH = Math.max(2, host.clientHeight)
-    this.post = new PostProcessingPipeline(this.renderer, this.scene, this.camera, initW, initH)
+    this.post = new PostProcessingPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      initW,
+      initH,
+      this.lowQuality,
+    )
     this.post.bloomPass.enabled = this.bloomEnabled && !this.lowQuality
     this.post.cinemaPass.pass.enabled = !this.lowQuality
+    this.post.cinemaPass.gradePass.enabled = !this.lowQuality
     this.post.smaaPass.enabled = !this.lowQuality
 
     this.skyDome = createDioramaSkyDome()
@@ -575,6 +590,7 @@ export class DioramaWorld {
     this.keyLight.shadow.bias = -0.0022
     this.keyLight.shadow.normalBias = 0.065
     this.scene.add(this.keyLight)
+    this.scene.add(this.keyLight.target)
 
     this.fillLight = new THREE.DirectionalLight('#8ab8ff', 0.8)
     this.fillLight.position.set(-9, 6, -7)
@@ -1161,7 +1177,8 @@ export class DioramaWorld {
     this.echoRuntimes = []
     this.echoNearSeen.clear()
     this.pendingEchoTokens = null
-    this.renderer.toneMappingExposure = id === 'agra' ? 0.6 : 0.92
+    this.renderer.toneMappingExposure = 0.92
+    this.lastRainWetness = -1
     this.interactionCount = 0
     this.interactives = []
     this.hitMeshes = []
@@ -1197,13 +1214,15 @@ export class DioramaWorld {
     this.isNativeScene = isNative
     this.worldGroup.scale.setScalar(isNative ? 1.0 : WORLD_SCALE)
 
-    const sRange = isNative ? 46 : 18
+    const sRange = isNative ? 68 : 18
     this.keyLight.shadow.camera.left = -sRange
     this.keyLight.shadow.camera.right = sRange
     this.keyLight.shadow.camera.top = sRange
-    this.keyLight.shadow.camera.bottom = -sRange * 0.85
-    this.keyLight.shadow.camera.far = isNative ? 160 : 75
+    this.keyLight.shadow.camera.bottom = -sRange
+    this.keyLight.shadow.camera.far = isNative ? 220 : 75
     this.keyLight.shadow.camera.updateProjectionMatrix()
+    this.keyLight.target.position.set(0, 0, isNative ? -24 : 0)
+    this.keyLight.target.updateMatrixWorld()
 
     for (const slot of this.spectaclePool) {
       slot.active = false
@@ -1498,6 +1517,13 @@ export class DioramaWorld {
     this.keyLight.position.set(p.sunDir[0] * 14, Math.max(6, p.sunDir[1] * 24), p.sunDir[2] * 12)
     this.fillLight.color.set(p.fill)
     this.fillLight.intensity = this.mood === 'night' ? 0.62 : 0.85
+    if (this.mood === 'night') {
+      this.rimLight.intensity = 0
+    } else {
+      this.rimLight.color.set(p.sun)
+      this.rimLight.intensity = this.mood === 'dawn' ? 0.42 : 0.5
+      this.rimLight.position.set(-p.sunDir[0] * 12, 5 + p.sunDir[1] * 4, -p.sunDir[2] * 12)
+    }
     this.hemiLight.color.set(p.hemiTop)
     this.hemiLight.groundColor.set(p.hemiBot)
     this.hemiLight.intensity = p.hemiInt
@@ -1512,30 +1538,45 @@ export class DioramaWorld {
     const sp = computeSolarProfile(hour)
     const region = sceneManifest(this.sceneId).palettes[this.mood]
     const sky = this.skyDome.uniforms
-    sky.uZenith.value.set(sp.zenith).lerp(this.tmpRegionColor.set(region.zenith), 0.28)
-    sky.uMid.value.set(sp.mid).lerp(this.tmpRegionColor.set(region.mid), 0.28)
-    sky.uHorizon.value.set(sp.horizon).lerp(this.tmpRegionColor.set(region.horizon), 0.28)
+    const regionWeight = 0.62
+    sky.uZenith.value.set(sp.zenith).lerp(this.tmpRegionColor.set(region.zenith), regionWeight)
+    sky.uMid.value.set(sp.mid).lerp(this.tmpRegionColor.set(region.mid), regionWeight)
+    sky.uHorizon.value.set(sp.horizon).lerp(this.tmpRegionColor.set(region.horizon), regionWeight)
     const blendedHorizon = `#${sky.uHorizon.value.getHexString()}`
-    sky.uSunCol.value.set(sp.sun)
-    sky.uSunDir.value.set(sp.sunDir[0], sp.sunDir[1], sp.sunDir[2]).normalize()
+    sky.uSunCol.value.set(sp.sun).lerp(this.tmpRegionColor.set(region.sun), regionWeight)
+    const blendedSun = `#${sky.uSunCol.value.getHexString()}`
+    sky.uSunDir.value
+      .set(sp.sunDir[0], sp.sunDir[1], sp.sunDir[2])
+      .normalize()
+      .lerp(this.tmpRegionDir.set(region.sunDir[0], region.sunDir[1], region.sunDir[2]).normalize(), regionWeight)
+      .normalize()
     this.currentSunDir.copy(sky.uSunDir.value)
     sky.uStars.value = sp.stars
 
-    this.keyLight.color.set(sp.key)
-    this.keyLight.intensity = sp.keyInt
-    this.keyLight.position.set(sp.sunDir[0] * 18, Math.max(6, sp.sunDir[1] * 28), sp.sunDir[2] * 16)
-    this.fillLight.color.set(sp.fill)
-    this.fillLight.intensity = 0.58 + (1 - sp.nightFactor) * 0.28
-    this.hemiLight.color.set(sp.hemiTop)
-    this.hemiLight.groundColor.set(sp.hemiBot)
-    this.hemiLight.intensity = sp.hemiInt
+    const tx = this.keyLight.target.position.x
+    const tz = this.keyLight.target.position.z
+    const sx = sky.uSunDir.value.x
+    const sy = sky.uSunDir.value.y
+    const sz = sky.uSunDir.value.z
 
-    this.cinemaPass.uniforms.uSunColor.value.set(sp.sun)
+    this.keyLight.color.set(sp.key).lerp(this.tmpRegionColor.set(region.key), regionWeight)
+    this.keyLight.intensity = sp.keyInt * 0.4 + region.keyInt * 0.6
+    this.keyLight.position.set(tx + sx * 80, Math.max(16, sy * 80), tz + sz * 80)
+    this.fillLight.color.set(sp.fill).lerp(this.tmpRegionColor.set(region.fill), regionWeight)
+    this.fillLight.intensity = 0.58 + (1 - sp.nightFactor) * 0.28
+    this.rimLight.intensity = Math.max(0, 1 - sp.nightFactor * 1.15) * 0.52
+    this.rimLight.color.copy(sky.uSunCol.value).lerp(this.fillLight.color, sp.nightFactor)
+    this.rimLight.position.set(-sx * 16, 5 + sy * 6, tz - sz * 16)
+    this.hemiLight.color.set(sp.hemiTop).lerp(this.tmpRegionColor.set(region.hemiTop), regionWeight)
+    this.hemiLight.groundColor.set(sp.hemiBot).lerp(this.tmpRegionColor.set(region.hemiBot), regionWeight)
+    this.hemiLight.intensity = sp.hemiInt * 0.4 + region.hemiInt * 0.6
+
+    this.cinemaPass.uniforms.uSunColor.value.copy(sky.uSunCol.value)
     this.cinemaPass.uniforms.uGodRayIntensity.value = this.flashSafe
       ? sp.godRayStrength * 0.4
       : sp.godRayStrength
 
-    this.applyMood(blendedHorizon, sp.sun, sp.sunDir)
+    this.applyMood(blendedHorizon, blendedSun, [sx, sy, sz])
     for (const hook of this.moodHooks) hook(this.mood)
     for (const hook of this.timeHooks) hook(sp.hour, sp.nightFactor)
 
@@ -1857,6 +1898,10 @@ export class DioramaWorld {
 
     this.weatherSystem.update(elapsed, dt, this.camera.position, this.windGust)
     const rainIntensity = this.weatherSystem.getRainIntensity()
+    if (Math.abs(rainIntensity - this.lastRainWetness) > 0.005) {
+      this.lastRainWetness = rainIntensity
+      applyPbrRainWetness(rainIntensity)
+    }
     for (const hook of this.weatherHooks) hook(this.weather, rainIntensity)
 
     // 计算太阳屏幕空间投影与丁达尔光可见度（地心洞穴无天空太阳，其余世界全量启用）

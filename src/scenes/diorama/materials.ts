@@ -410,28 +410,52 @@ export function createDioramaSkyDome(): SkyDomeHandle {
 
       void main() {
         vec3 d = normalize(vDir);
+        vec3 sunDir = normalize(uSunDir);
         float up = clamp(d.y, 0.0, 1.0);
-        vec3 mistCol = mix(uHorizon, uSunCol, 0.22);
+        float daySunVis = 1.0 - smoothstep(0.35, 0.85, uStars);
+        float sunMu = max(0.0, dot(d, sunDir));
+
+        // Rayleigh atmospheric scattering: warm horizon scatter when sun is low
+        float lowSun = 1.0 - smoothstep(0.05, 0.52, max(0.0, sunDir.y));
+        float horizonBand = exp(-abs(d.y) * 7.2);
+        float rayleighAzimuth = 0.35 + 0.65 * pow(sunMu, 2.0);
+        vec3 rayleighGlow = mix(uHorizon, uSunCol, 0.58) * horizonBand * rayleighAzimuth * lowSun * 0.42 * daySunVis;
+
+        vec3 mistCol = mix(uHorizon, uSunCol, 0.24);
         vec3 sky = mix(uHorizon, mistCol, smoothstep(-0.02, 0.14, d.y));
         sky = mix(sky, uMid, smoothstep(0.10, 0.42, up));
         sky = mix(sky, uZenith, smoothstep(0.38, 0.88, up));
+        sky += rayleighGlow;
 
-        float sunMu = max(0.0, dot(d, normalize(uSunDir)));
-        float sunGlow = pow(sunMu, 7.0) * 0.24 + pow(sunMu, 36.0) * 0.42;
-        float sunDisc = smoothstep(0.9986, 0.9994, sunMu) * 1.25;
-        float daySunVis = 1.0 - smoothstep(0.35, 0.85, uStars);
-        sky += uSunCol * (sunGlow + sunDisc) * daySunVis;
+        // Mie forward scattering halo + solar disc
+        float mieBroad = pow(sunMu, 6.0) * 0.22;
+        float mieTight = pow(sunMu, 34.0) * 0.38;
+        float mieCore = pow(sunMu, 240.0) * 0.82;
+        float sunDisc = smoothstep(0.9986, 0.9994, sunMu) * 1.28;
+        sky += uSunCol * (mieBroad + mieTight + mieCore + sunDisc) * daySunVis;
 
-        // 印象派油画笔触云带
-        if (d.y > 0.015) {
-          vec2 cloudUv = vec2(
-            d.x / (abs(d.y) + 0.18) * 1.4 + uTime * 0.012,
-            d.z / (abs(d.y) + 0.18) * 2.2
-          );
-          float cNoise = fbm(cloudUv);
-          float cloudMask = smoothstep(0.46, 0.78, cNoise) * smoothstep(0.015, 0.16, d.y) * smoothstep(0.85, 0.25, d.y);
-          vec3 cloudCol = mix(uMid, uSunCol, sunGlow * 0.65 + 0.25);
-          sky = mix(sky, cloudCol, cloudMask * 0.44);
+        // 分层体积感云带（受光亮顶 + 冷调云腹）
+        if (d.y > 0.012) {
+          float invY = 1.0 / (abs(d.y) + 0.18);
+          vec2 cloudUv1 = vec2(d.x * invY * 1.35 + uTime * 0.011, d.z * invY * 2.1);
+          vec2 cloudUv2 = vec2(d.x * invY * 2.4 - uTime * 0.007, d.z * invY * 3.1 + 5.7);
+
+          float c1 = fbm(cloudUv1);
+          float c1Lit = fbm(cloudUv1 + sunDir.xz * 0.09);
+          float c2 = fbm(cloudUv2);
+
+          float heightFade = smoothstep(0.012, 0.15, d.y) * smoothstep(0.88, 0.22, d.y);
+          float mask1 = smoothstep(0.45, 0.78, c1) * heightFade;
+          float mask2 = smoothstep(0.54, 0.84, c2) * heightFade * 0.55;
+
+          float litSlope = clamp(0.5 + (c1 - c1Lit) * 3.2 + smoothstep(0.45, 0.8, c1) * 0.35, 0.0, 1.0);
+          vec3 coolBelly = mix(uMid * 0.72, uZenith, 0.36);
+          vec3 litTop = mix(uHorizon, uSunCol, 0.52 + 0.48 * pow(sunMu, 3.0)) * (0.85 + 0.35 * daySunVis);
+          vec3 cloudCol1 = mix(coolBelly, litTop, litSlope);
+          vec3 cloudCol2 = mix(coolBelly, litTop, 0.72);
+
+          sky = mix(sky, cloudCol1, mask1 * 0.52);
+          sky = mix(sky, cloudCol2, mask2 * 0.32);
         }
 
         if (uStars > 0.01 && up > 0.04) {
@@ -633,7 +657,7 @@ export interface ReflectorWaterUniforms {
 export function createReflectorWater(
   width: number,
   depth: number,
-  options: { deepHex: string; shallowHex: string; fadeRadius?: number },
+  options: { deepHex: string; shallowHex: string; fadeRadius?: number; rtSize?: number },
 ): { mesh: THREE.Mesh; uniforms: ReflectorWaterUniforms } {
   const uniforms: ReflectorWaterUniforms = {
     uTime: { value: 0 },
@@ -788,6 +812,12 @@ export function createReflectorWater(
         float horizonFade = smoothstep(48.0, uFadeRadius, length(vWorld.xz));
         waterCol += uSunCol * (pow(align, 22.0) * 0.22 + pow(align, 120.0) * crest * 0.95) * (1.0 - horizonFade * 0.72);
 
+        // 柔和波峰/浅滩泡沫
+        float foamNoise = noise2(p * 3.1 + vec2(-uTime * 0.32, uTime * 0.28));
+        float softFoam = smoothstep(0.68, 0.94, h0) * smoothstep(0.42, 0.78, foamNoise) * (1.0 - horizonFade);
+        vec3 foamCol = mix(vec3(0.86, 0.93, 0.98), uSunCol, 0.16);
+        waterCol = mix(waterCol, foamCol, softFoam * 0.38);
+
         waterCol = mix(waterCol, uFogColor, horizonFade);
         waterCol += vec3(0.88, 0.96, 1.0) * (clickWave * 0.4 + max(0.0, rainWave) * 0.22 * (1.0 - horizonFade));
 
@@ -803,10 +833,11 @@ export function createReflectorWater(
     `,
   }
 
+  const rtSize = options.rtSize ?? 768
   const reflector = new Reflector(geo, {
     clipBias: 0.003,
-    textureWidth: 512,
-    textureHeight: 512,
+    textureWidth: rtSize,
+    textureHeight: rtSize,
     color: 0x8899aa,
     shader,
   })
@@ -1534,6 +1565,7 @@ export function buildSceneWater(
         deepHex,
         shallowHex,
         fadeRadius,
+        rtSize: ctx.lowQuality ? 512 : 768,
       })
       reflMesh.rotation.x = -Math.PI / 2
       reflMesh.position.set(options.x ?? 0, y, options.z ?? 0)

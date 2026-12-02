@@ -19,6 +19,7 @@ export class HdriEnvironmentCache {
   private readonly loader = new RGBELoader()
   private readonly cache = new Map<string, THREE.WebGLRenderTarget>()
   private envRT: THREE.WebGLRenderTarget | null = null
+  private volcanicRT: THREE.WebGLRenderTarget | null = null
   private token = 0
   private disposed = false
 
@@ -27,12 +28,65 @@ export class HdriEnvironmentCache {
     this.pmrem.compileEquirectangularShader()
   }
 
+  private getOrCreateVolcanicEnv(): THREE.WebGLRenderTarget {
+    if (this.volcanicRT) return this.volcanicRT
+
+    const envScene = new THREE.Scene()
+    const domeGeo = new THREE.SphereGeometry(20, 24, 16)
+    const domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 roofCol = vec3(0.06, 0.04, 0.08);
+          vec3 basaltRim = vec3(0.28, 0.11, 0.07);
+          vec3 magmaGlow = vec3(1.55, 0.56, 0.14);
+          vec3 coreHot = vec3(2.1, 1.05, 0.34);
+
+          float horizonBand = smoothstep(0.45, -0.05, d.y);
+          float magmaBand = smoothstep(0.05, -0.45, d.y);
+          float corePool = smoothstep(-0.35, -0.95, d.y);
+
+          vec3 col = mix(roofCol, basaltRim, horizonBand);
+          col = mix(col, magmaGlow, magmaBand * 0.85);
+          col = mix(col, coreHot, corePool * 0.65);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    })
+    const dome = new THREE.Mesh(domeGeo, domeMat)
+    envScene.add(dome)
+
+    const magmaLight = new THREE.PointLight('#ff7c32', 4.5, 30, 1.2)
+    magmaLight.position.set(0, -6, 0)
+    envScene.add(magmaLight)
+
+    const rt = this.pmrem.fromScene(envScene, 0.04)
+    domeGeo.dispose()
+    domeMat.dispose()
+    this.volcanicRT = rt
+    return rt
+  }
+
   apply(request: HdriEnvironmentRequest) {
     if (this.disposed) return
     const { scene, hdriPath, mood, isNative, skyMaterial } = request
-    if (!isNative) {
-      scene.environment = null
-      return
+    if (!isNative || !hdriPath) {
+      if (!isNative) {
+        const volcanic = this.getOrCreateVolcanicEnv()
+        scene.environment = volcanic.texture
+        scene.environmentIntensity = mood === 'night' ? 0.48 : 0.62
+        return
+      }
     }
 
     if (hdriPath && typeof window !== 'undefined') {
@@ -74,6 +128,8 @@ export class HdriEnvironmentCache {
     this.token += 1
     this.envRT?.dispose()
     this.envRT = null
+    this.volcanicRT?.dispose()
+    this.volcanicRT = null
     this.cache.forEach((rt) => rt.dispose())
     this.cache.clear()
     this.pmrem.dispose()

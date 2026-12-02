@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createMat, makeGlowSprite } from '../materials'
+import { applyPbrSet } from '../pbrMaterials'
 import type { DioramaBuilderCtx, DioramaTextures } from '../types'
 
 export type CityRailStyle = 'iron' | 'stone' | 'timber'
@@ -74,6 +75,186 @@ export function createCityPbrMaterials(textures: DioramaTextures) {
   return { granite, wood, stone, brick, iron, brass, glass, snow, addWeatherHook }
 }
 
+const STONE_RAIL_HEIGHT = 0.78
+
+function createStoneBalusterGeometry(): THREE.LatheGeometry {
+  const pts = [
+    new THREE.Vector2(0.056, 0.0),
+    new THREE.Vector2(0.056, 0.038),
+    new THREE.Vector2(0.04, 0.068),
+    new THREE.Vector2(0.06, 0.15),
+    new THREE.Vector2(0.054, 0.23),
+    new THREE.Vector2(0.032, 0.35),
+    new THREE.Vector2(0.036, 0.4),
+    new THREE.Vector2(0.052, 0.43),
+    new THREE.Vector2(0.052, 0.48),
+  ]
+  return new THREE.LatheGeometry(pts, 10)
+}
+
+function createBeveledCapGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape()
+  shape.moveTo(-0.115, 0)
+  shape.lineTo(0.115, 0)
+  shape.lineTo(0.115, 0.045)
+  shape.lineTo(0.072, 0.1)
+  shape.lineTo(-0.072, 0.1)
+  shape.lineTo(-0.115, 0.045)
+  shape.closePath()
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false })
+  geo.translate(0, 0, -0.5)
+  return geo
+}
+
+function buildStoneBalustrade(
+  group: THREE.Group,
+  segments: readonly CityRailSegment[],
+) {
+  const stoneMat = createMat('#bcb29f', { roughness: 0.86, metalness: 0.03 })
+  applyPbrSet(stoneMat, 'limestone', 1, 1, { useDiffuse: false, normalScale: 0.45 })
+
+  const capMat = createMat('#cbc1ae', { roughness: 0.82, metalness: 0.03 })
+  applyPbrSet(capMat, 'limestone', 1.4, 1, { useDiffuse: false, normalScale: 0.35 })
+
+  const plinthGeo = new THREE.BoxGeometry(0.24, 0.11, 1)
+  const plinthStepGeo = new THREE.BoxGeometry(0.18, 0.05, 1)
+  const underRailGeo = new THREE.BoxGeometry(0.16, 0.04, 1)
+  const capRailGeo = createBeveledCapGeometry()
+  const balusterGeo = createStoneBalusterGeometry()
+
+  const pierBaseGeo = new THREE.BoxGeometry(0.28, 0.14, 0.28)
+  const pierShaftGeo = new THREE.BoxGeometry(0.21, 0.54, 0.21)
+  const pierCapGeo = new THREE.BoxGeometry(0.28, 0.08, 0.28)
+  const finialCollarGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.05, 10)
+  const finialOrbGeo = new THREE.SphereGeometry(0.072, 12, 10)
+
+  const balusterMatrices: THREE.Matrix4[] = []
+  const pierPositions: Array<{ pos: THREE.Vector3; isCorner: boolean }> = []
+  const dummy = new THREE.Object3D()
+
+  const addPier = (pos: THREE.Vector3, isCorner: boolean) => {
+    for (const existing of pierPositions) {
+      if (existing.pos.distanceToSquared(pos) < 0.01) {
+        if (isCorner) existing.isCorner = true
+        return
+      }
+    }
+    pierPositions.push({ pos: pos.clone(), isCorner })
+  }
+
+  for (const segment of segments) {
+    const from = new THREE.Vector3(...segment.from)
+    const to = new THREE.Vector3(...segment.to)
+    const delta = to.clone().sub(from)
+    const length = delta.length()
+    if (length < 0.05) continue
+
+    const yaw = Math.atan2(delta.x, delta.z)
+    const mid = from.clone().add(to).multiplyScalar(0.5)
+
+    // Molded two-tier stone plinth
+    const plinth = new THREE.Mesh(plinthGeo, stoneMat)
+    plinth.position.set(mid.x, mid.y + 0.055, mid.z)
+    plinth.rotation.y = yaw
+    plinth.scale.z = length
+    plinth.castShadow = true
+    plinth.receiveShadow = true
+    group.add(plinth)
+
+    const plinthStep = new THREE.Mesh(plinthStepGeo, stoneMat)
+    plinthStep.position.set(mid.x, mid.y + 0.135, mid.z)
+    plinthStep.rotation.y = yaw
+    plinthStep.scale.z = length
+    plinthStep.castShadow = true
+    plinthStep.receiveShadow = true
+    group.add(plinthStep)
+
+    // Under-rail fascia + beveled cap rail (top at 0.78m)
+    const underRail = new THREE.Mesh(underRailGeo, stoneMat)
+    underRail.position.set(mid.x, mid.y + 0.66, mid.z)
+    underRail.rotation.y = yaw
+    underRail.scale.z = length
+    underRail.castShadow = true
+    underRail.receiveShadow = true
+    group.add(underRail)
+
+    const capRail = new THREE.Mesh(capRailGeo, capMat)
+    capRail.position.set(mid.x, mid.y + STONE_RAIL_HEIGHT - 0.1, mid.z)
+    capRail.rotation.y = yaw
+    capRail.scale.z = length
+    capRail.castShadow = true
+    capRail.receiveShadow = true
+    group.add(capRail)
+
+    // Corner piers & intermediate piers on long runs
+    addPier(from, true)
+    addPier(to, true)
+    const spanCount = Math.max(1, Math.round(length / 3.4))
+    for (let s = 1; s < spanCount; s += 1) {
+      addPier(from.clone().lerp(to, s / spanCount), false)
+    }
+
+    // Turned/tapered balusters inset from pier centers
+    const inset = Math.min(0.24, length * 0.18)
+    const usable = length - inset * 2
+    if (usable > 0.18) {
+      const count = Math.max(1, Math.round(usable / 0.36))
+      for (let i = 0; i < count; i += 1) {
+        const t = (inset + ((i + 0.5) / count) * usable) / length
+        const p = from.clone().lerp(to, t)
+        dummy.position.set(p.x, p.y + 0.16, p.z)
+        dummy.rotation.set(0, yaw, 0)
+        dummy.scale.set(1, 1, 1)
+        dummy.updateMatrix()
+        balusterMatrices.push(dummy.matrix.clone())
+      }
+    }
+  }
+
+  if (balusterMatrices.length > 0) {
+    const balusters = new THREE.InstancedMesh(balusterGeo, stoneMat, balusterMatrices.length)
+    balusters.castShadow = true
+    balusters.receiveShadow = true
+    balusterMatrices.forEach((m, idx) => balusters.setMatrixAt(idx, m))
+    balusters.instanceMatrix.needsUpdate = true
+    group.add(balusters)
+  }
+
+  for (const { pos, isCorner } of pierPositions) {
+    const pier = new THREE.Group()
+    pier.position.copy(pos)
+
+    const base = new THREE.Mesh(pierBaseGeo, stoneMat)
+    base.position.y = 0.07
+    base.castShadow = true
+    base.receiveShadow = true
+
+    const shaft = new THREE.Mesh(pierShaftGeo, stoneMat)
+    shaft.position.y = 0.41
+    shaft.castShadow = true
+    shaft.receiveShadow = true
+
+    const cap = new THREE.Mesh(pierCapGeo, capMat)
+    cap.position.y = 0.72
+    cap.castShadow = true
+    cap.receiveShadow = true
+
+    pier.add(base, shaft, cap)
+
+    if (isCorner) {
+      const collar = new THREE.Mesh(finialCollarGeo, capMat)
+      collar.position.y = 0.785
+      collar.castShadow = true
+      const orb = new THREE.Mesh(finialOrbGeo, capMat)
+      orb.position.y = 0.87
+      orb.castShadow = true
+      pier.add(collar, orb)
+    }
+
+    group.add(pier)
+  }
+}
+
 export function buildContinuousRailing(
   parent: THREE.Object3D,
   segments: readonly CityRailSegment[],
@@ -81,32 +262,34 @@ export function buildContinuousRailing(
 ) {
   const group = new THREE.Group()
   group.name = `continuous-railing-${style}`
-  const material = createMat(
-    style === 'stone' ? '#8d9293' : style === 'timber' ? '#6c503b' : '#27313a',
-    {
-      roughness: style === 'stone' ? 0.9 : 0.58,
-      metalness: style === 'iron' ? 0.68 : 0.02,
-    },
-  )
+
+  if (style === 'stone') {
+    buildStoneBalustrade(group, segments)
+    parent.add(group)
+    return group
+  }
+
+  const material = createMat(style === 'timber' ? '#6c503b' : '#27313a', {
+    roughness: 0.58,
+    metalness: style === 'iron' ? 0.68 : 0.02,
+  })
   const capMaterial = style === 'iron'
     ? createMat('#b18b4f', { roughness: 0.34, metalness: 0.76 })
     : material
-  const thickness = style === 'stone' ? 0.16 : style === 'timber' ? 0.1 : 0.055
-  const height = style === 'stone' ? 0.92 : 1.05
+  const thickness = style === 'timber' ? 0.1 : 0.055
+  const height = 1.05
 
   for (const segment of segments) {
     const from = new THREE.Vector3(...segment.from)
     const to = new THREE.Vector3(...segment.to)
     const length = from.distanceTo(to)
     if (length < 0.01) continue
-    const postCount = Math.max(1, Math.ceil(length / (style === 'stone' ? 1.8 : 1.35)))
+    const postCount = Math.max(1, Math.ceil(length / 1.35))
     for (let i = 0; i <= postCount; i += 1) {
       const t = i / postCount
       const base = from.clone().lerp(to, t)
       const post = new THREE.Mesh(
-        style === 'stone'
-          ? new THREE.BoxGeometry(thickness * 1.35, height, thickness * 1.35)
-          : new THREE.CylinderGeometry(thickness * 0.72, thickness, height, 8),
+        new THREE.CylinderGeometry(thickness * 0.72, thickness, height, 8),
         material,
       )
       post.position.copy(base)
@@ -127,9 +310,7 @@ export function buildContinuousRailing(
       railFrom.y += y
       railTo.y += y
       const rail = new THREE.Mesh(
-        style === 'stone'
-          ? new THREE.BoxGeometry(thickness * 1.2, 1, thickness * 1.2)
-          : new THREE.CylinderGeometry(thickness * 0.62, thickness * 0.62, 1, 8),
+        new THREE.CylinderGeometry(thickness * 0.62, thickness * 0.62, 1, 8),
         y === height ? capMaterial : material,
       )
       const railLength = orientAlong(rail, railFrom, railTo)
@@ -411,4 +592,97 @@ export function createGlidingBirds(
       b.rightWing.rotation.z = -flap
     }
   }
+}
+
+export type SoftParticleKind = 'dot' | 'snow' | 'petal'
+
+const softParticleTextureCache = new Map<SoftParticleKind, THREE.CanvasTexture>()
+
+/** Returns a cached soft alpha CanvasTexture for particle sprites ('dot' | 'snow' | 'petal'). */
+export function createSoftParticleTexture(kind: SoftParticleKind): THREE.CanvasTexture {
+  const cached = softParticleTextureCache.get(kind)
+  if (cached) return cached
+
+  if (typeof document === 'undefined') {
+    const fallback = new THREE.CanvasTexture(undefined as unknown as HTMLCanvasElement)
+    softParticleTextureCache.set(kind, fallback)
+    return fallback
+  }
+
+  const size = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+
+  if (ctx) {
+    const cx = size * 0.5
+    const cy = size * 0.5
+    ctx.clearRect(0, 0, size, size)
+
+    if (kind === 'dot') {
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, cx)
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1)')
+      grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.72)')
+      grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.18)')
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, size, size)
+    } else if (kind === 'snow') {
+      const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, cx * 0.85)
+      coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.95)')
+      coreGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.45)')
+      coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = coreGrad
+      ctx.beginPath()
+      ctx.arc(cx, cy, cx * 0.85, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)'
+      ctx.lineCap = 'round'
+      for (let i = 0; i < 6; i += 1) {
+        const angle = (i * Math.PI) / 3
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate(angle)
+        ctx.lineWidth = 2.1
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.lineTo(0, -cx * 0.78)
+        ctx.stroke()
+
+        ctx.lineWidth = 1.4
+        ctx.beginPath()
+        ctx.moveTo(-4.5, -cx * 0.48)
+        ctx.lineTo(0, -cx * 0.34)
+        ctx.lineTo(4.5, -cx * 0.48)
+        ctx.stroke()
+        ctx.restore()
+      }
+    } else {
+      // 'petal': soft notched cherry-blossom / flower petal silhouette
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(-0.22)
+      const grad = ctx.createRadialGradient(0, 2, 2, 0, 0, cx * 0.78)
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1)')
+      grad.addColorStop(0.58, 'rgba(255, 246, 250, 0.86)')
+      grad.addColorStop(1, 'rgba(255, 232, 240, 0)')
+      ctx.fillStyle = grad
+      ctx.beginPath()
+      ctx.moveTo(0, 22)
+      ctx.bezierCurveTo(-18, 14, -20, -10, -7, -21)
+      ctx.quadraticCurveTo(0, -15, 7, -21)
+      ctx.bezierCurveTo(20, -10, 18, 14, 0, 22)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  softParticleTextureCache.set(kind, tex)
+  return tex
 }

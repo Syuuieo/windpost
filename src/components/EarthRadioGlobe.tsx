@@ -56,12 +56,14 @@ interface MarkerApi {
   group: THREE.Group
   pin: THREE.Group
   orbitalRing: THREE.Mesh
+  orbitalRingOuter?: THREE.Mesh
   localDir: THREE.Vector3
   hit: THREE.Mesh
   halo: THREE.Sprite
   ring: THREE.Mesh
   label: THREE.Sprite
   labelMaterial: THREE.SpriteMaterial
+  baseLabelOffset: [number, number, number]
   phase: number
   hoverScale: number
 }
@@ -476,9 +478,37 @@ function makeCloudTexture() {
   return texture
 }
 
+function makeFlatNormalTexture() {
+  const data = new Uint8Array([
+    128, 128, 255, 255,
+    128, 128, 255, 255,
+    128, 128, 255, 255,
+    128, 128, 255, 255,
+  ])
+  const texture = new THREE.DataTexture(data, 2, 2, THREE.RGBAFormat)
+  texture.colorSpace = THREE.NoColorSpace
+  texture.needsUpdate = true
+  return texture
+}
+
+function makeFallbackMaskTexture() {
+  const data = new Uint8Array([
+    0, 180, 0, 255,
+    0, 180, 0, 255,
+    0, 180, 0, 255,
+    0, 180, 0, 255,
+  ])
+  const texture = new THREE.DataTexture(data, 2, 2, THREE.RGBAFormat)
+  texture.colorSpace = THREE.NoColorSpace
+  texture.needsUpdate = true
+  return texture
+}
+
 const EARTH_VERTEX = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vWorldNormal;
+  varying vec3 vWorldTangent;
+  varying vec3 vWorldBitangent;
   varying vec3 vWorldPos;
   varying vec3 vViewNormal;
   varying vec3 vViewPos;
@@ -488,7 +518,16 @@ const EARTH_VERTEX = /* glsl */ `
     vUv = uv;
     // Surface mesh is rotated by -PI/2 around Y inside globe group; align vLocalDir with globe axes
     vLocalDir = normalize(vec3(-position.z, position.y, position.x));
-    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    vec3 objN = normalize(normal);
+    vec3 upAxis = abs(objN.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    vec3 objT = normalize(cross(upAxis, objN));
+    vec3 objB = normalize(cross(objN, objT));
+
+    mat3 modelMat3 = mat3(modelMatrix);
+    vWorldNormal = normalize(modelMat3 * objN);
+    vWorldTangent = normalize(modelMat3 * objT);
+    vWorldBitangent = normalize(modelMat3 * objB);
+
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
     vWorldPos = worldPos.xyz;
     vViewNormal = normalize(normalMatrix * normal);
@@ -500,7 +539,13 @@ const EARTH_VERTEX = /* glsl */ `
 
 const EARTH_FRAGMENT = /* glsl */ `
   uniform sampler2D uDayMap;
+  uniform sampler2D uNormalMap;
+  uniform sampler2D uMaskMap;
   uniform sampler2D uNightMap;
+  uniform sampler2D uCloudMap;
+  uniform float uHasMask;
+  uniform float uHasNormal;
+  uniform float uCloudRotOffset;
   uniform vec3 uSunDir;
   uniform float uTime;
   uniform float uPulseProgress;
@@ -509,6 +554,8 @@ const EARTH_FRAGMENT = /* glsl */ `
 
   varying vec2 vUv;
   varying vec3 vWorldNormal;
+  varying vec3 vWorldTangent;
+  varying vec3 vWorldBitangent;
   varying vec3 vWorldPos;
   varying vec3 vViewNormal;
   varying vec3 vViewPos;
@@ -524,43 +571,83 @@ const EARTH_FRAGMENT = /* glsl */ `
       }
     }
 
-    vec3 N = normalize(vWorldNormal);
+    vec3 geoN = normalize(vWorldNormal);
+    vec3 T = normalize(vWorldTangent);
+    vec3 B = normalize(vWorldBitangent);
     vec3 L = normalize(uSunDir);
     vec3 V = normalize(cameraPosition - vWorldPos);
     vec3 viewN = normalize(vViewNormal);
     vec3 viewV = normalize(-vViewPos);
 
+    float geoNdl = dot(geoN, L);
+    float dayMix = smoothstep(-0.18, 0.24, geoNdl);
+    float nightMix = smoothstep(0.16, -0.26, geoNdl);
+    float terminator = exp(-pow((geoNdl + 0.02) / 0.17, 2.0));
+
+    // Tangent-space normal relief, accentuated along the grazing terminator
+    vec3 nSample = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
+    float reliefScale = mix(0.68, 1.55, terminator) * uHasNormal;
+    vec3 N = normalize(geoN + (T * nSample.x + B * nSample.y) * reliefScale);
+    float ndl = dot(N, L);
+
     vec3 dayTex = texture2D(uDayMap, vUv).rgb;
     vec3 nightLights = texture2D(uNightMap, vUv).rgb;
+    vec3 maskSample = texture2D(uMaskMap, vUv).rgb;
 
-    float ndl = dot(N, L);
-    float dayMix = smoothstep(-0.18, 0.24, ndl);
-    float nightMix = smoothstep(0.16, -0.26, ndl);
-    float terminator = exp(-pow((ndl + 0.02) / 0.17, 2.0));
+    // True mask_1k.webp ocean/land specular (R=1 land, R=0 ocean; with dayTex.b heuristic fallback before load)
+    float fallbackOcean = smoothstep(0.03, 0.16, dayTex.b - max(dayTex.r, dayTex.g * 0.85));
+    float oceanMask = mix(fallbackOcean, 1.0 - smoothstep(0.35, 0.65, maskSample.r), uHasMask);
+    float roughness = mix(mix(0.76, 0.18, fallbackOcean), clamp(maskSample.g, 0.08, 0.98), uHasMask);
 
-    // Vibrant sunlit hemisphere with turquoise ocean sheen
-    float diffuse = 0.24 + 0.92 * max(ndl, 0.0);
-    vec3 dayCol = dayTex * vec3(1.04, 1.08, 1.12) * diffuse;
+    // Parallax cloud shadow projected from uCloudMap onto sunlit continents & oceans
+    float sunT = dot(L, T);
+    float sunB = dot(L, B);
+    float parallaxScale = 0.0088 / max(0.30, geoNdl);
+    vec2 cloudShadowUv = vec2(
+      fract(vUv.x - uCloudRotOffset + sunT * parallaxScale),
+      clamp(vUv.y + sunB * parallaxScale * 0.5, 0.002, 0.998)
+    );
+    vec4 cloudSample = texture2D(uCloudMap, cloudShadowUv);
+    float cloudDensity = min(cloudSample.a, dot(cloudSample.rgb, vec3(0.3333)));
+    float cloudShadow = 1.0 - smoothstep(0.08, 0.72, cloudDensity) * 0.44 * dayMix;
 
-    float oceanMask = smoothstep(0.03, 0.16, dayTex.b - max(dayTex.r, dayTex.g * 0.85));
+    // Sunlit hemisphere with ocean bathymetry & specular sheen
+    float diffuse = 0.18 + 0.96 * max(ndl, 0.0) * cloudShadow;
+    vec3 dayCol = dayTex * vec3(1.03, 1.06, 1.1) * diffuse;
+
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 30.0) * oceanMask * dayMix;
-    dayCol += vec3(0.45, 0.86, 1.0) * spec * 0.42;
+    float shininess = mix(84.0, 14.0, roughness);
+    float specPower = mix(0.05, 0.56, oceanMask) * (1.0 - roughness * 0.45);
+    float spec = pow(max(dot(N, H), 0.0), shininess) * specPower * dayMix * cloudShadow;
+    dayCol += mix(vec3(0.95, 0.92, 0.86), vec3(0.45, 0.86, 1.0), oceanMask) * spec;
 
     // Luminous midnight-indigo shadow side + twinkling golden metropolitan clusters
-    vec3 nightBase = dayTex * vec3(0.06, 0.11, 0.22) + vec3(0.008, 0.018, 0.045);
+    vec3 nightBase = dayTex * vec3(0.055, 0.10, 0.20) + vec3(0.007, 0.016, 0.042);
     float twinkle = 0.92 + 0.08 * sin(uTime * 2.4 + vUv.x * 95.0 + vUv.y * 55.0);
     vec3 cityGlow = nightLights * vec3(1.48, 1.12, 0.62) * nightMix * twinkle * (1.55 + uPulseStrength * 0.7);
 
+    // Nightside polar aurora ovals (64-74 deg geomagnetic band)
+    float absLatDeg = abs(asin(clamp(vLocalDir.y, -1.0, 1.0))) * 57.2957795;
+    float lonAngle = atan(vLocalDir.x, vLocalDir.z);
+    float ovalCenter = 69.0 + 2.4 * sin(lonAngle * 2.0 + uTime * 0.22) + 1.4 * cos(lonAngle * 3.0 - uTime * 0.15);
+    float auroraBand = exp(-pow((absLatDeg - ovalCenter) / 3.4, 2.0));
+    float auroraCurtain = 0.54 + 0.46 * sin(lonAngle * 13.0 + uTime * 1.15 + sin(lonAngle * 5.0 - uTime * 0.65) * 1.8);
+    float auroraRays = 0.68 + 0.32 * sin(lonAngle * 34.0 - uTime * 2.2 + absLatDeg * 0.55);
+    vec3 auroraCol = mix(vec3(0.14, 0.95, 0.56), vec3(0.58, 0.26, 0.92), smoothstep(67.0, 74.0, absLatDeg));
+    vec3 auroraGlow = auroraCol * auroraBand * auroraCurtain * auroraRays * nightMix * 0.58;
+
     // Warm sunset amber scattering along the day/night terminator
-    vec3 twilightGlow = vec3(0.95, 0.56, 0.28) * terminator * 0.14;
+    vec3 twilightGlow = vec3(0.95, 0.54, 0.26) * terminator * 0.16;
 
-    vec3 color = mix(nightBase, dayCol, dayMix) + cityGlow + twilightGlow;
+    vec3 color = mix(nightBase, dayCol, dayMix) + cityGlow + auroraGlow + twilightGlow;
 
-    // Subtle front-side orbital Fresnel atmosphere scattering
-    float fresnel = pow(1.0 - max(dot(viewN, viewV), 0.0), 3.15);
-    vec3 skyRim = mix(vec3(0.18, 0.56, 0.96), vec3(0.95, 0.72, 0.42), smoothstep(0.1, 0.9, ndl) * 0.36);
-    color += skyRim * fresnel * (0.28 + 0.52 * smoothstep(-0.35, 0.6, ndl));
+    // Dual-component front-side Rayleigh/Mie orbital Fresnel atmosphere scattering
+    float fresnel = pow(1.0 - max(dot(viewN, viewV), 0.0), 3.2);
+    float mieForward = pow(max(dot(-V, L), 0.0), 4.0);
+    vec3 rayleighRim = vec3(0.20, 0.58, 0.98);
+    vec3 mieRim = vec3(0.98, 0.72, 0.38);
+    vec3 skyRim = mix(rayleighRim, mieRim, clamp(smoothstep(0.05, 0.85, geoNdl) * 0.34 + mieForward * 0.52, 0.0, 1.0));
+    color += skyRim * fresnel * (0.28 + 0.56 * smoothstep(-0.35, 0.6, geoNdl));
 
     // Global Core Heartbeat mantle sweep across the globe surface
     if (uPulseStrength > 0.001) {
@@ -588,6 +675,7 @@ const EARTH_FRAGMENT = /* glsl */ `
     }
 
     gl_FragColor = vec4(color, 1.0);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
@@ -628,10 +716,12 @@ const CLOUD_FRAGMENT = /* glsl */ `
       }
     }
     vec4 tex = texture2D(uCloudMap, vUv);
+    float density = min(tex.a, dot(tex.rgb, vec3(0.3333)));
     float ndl = dot(normalize(vWorldNormal), normalize(uSunDir));
     float light = 0.36 + 0.72 * smoothstep(-0.25, 0.55, ndl);
     vec3 col = mix(vec3(0.55, 0.72, 0.96), vec3(1.0, 0.98, 0.94), smoothstep(-0.15, 0.45, ndl)) * light;
-    gl_FragColor = vec4(col, tex.a * 0.35);
+    gl_FragColor = vec4(col, density * 0.36);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
@@ -665,6 +755,8 @@ const INNER_CRUST_FRAGMENT = /* glsl */ `
     }
     vec3 basalt = vec3(0.08, 0.035, 0.045);
     gl_FragColor = vec4(basalt, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `
 
@@ -694,6 +786,7 @@ const MANTLE_FRAGMENT = /* glsl */ `
     col += vec3(1.0, 0.52, 0.18) * rim * 0.55;
 
     gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
@@ -721,6 +814,7 @@ const OUTER_CORE_FRAGMENT = /* glsl */ `
     liquidGold += vec3(1.0, 0.85, 0.5) * rim * 0.42;
 
     gl_FragColor = vec4(liquidGold, 1.0);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
@@ -737,6 +831,70 @@ const INNER_CORE_FRAGMENT = /* glsl */ `
     float facing = clamp(abs(dot(normalize(vViewNormal), viewV)), 0.0, 1.0);
     vec3 coreCol = mix(vec3(1.0, 0.74, 0.32), vec3(1.0, 0.98, 0.88), pow(facing, 0.65)) * pulse;
     gl_FragColor = vec4(coreCol * 1.18, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`
+
+const WEDGE_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+  varying vec3 vWorldNormal;
+
+  void main() {
+    vUv = uv;
+    vLocalPos = position;
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const WEDGE_FRAGMENT = /* glsl */ `
+  uniform sampler2D uStrataMap;
+  uniform float uTime;
+  uniform vec3 uSunDir;
+  uniform float uGlobeRadius;
+
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+  varying vec3 vWorldNormal;
+
+  void main() {
+    vec3 baseStrata = texture2D(uStrataMap, vUv).rgb;
+    float r = vUv.x;
+
+    // Convective magma veins in outer core (0.25..0.52) and mantle (0.52..0.94)
+    vec3 p = vLocalPos * 4.8;
+    float plume = sin(p.x * 2.1 + uTime * 0.75) * cos(p.y * 2.3 - uTime * 0.6)
+                + 0.55 * sin((p.z + p.x) * 3.4 + uTime * 0.95);
+    float convect = smoothstep(0.25, 0.92, 0.5 + 0.36 * plume);
+    float outerCoreMask = smoothstep(0.24, 0.28, r) * (1.0 - smoothstep(0.50, 0.54, r));
+    float mantleMask = smoothstep(0.51, 0.55, r) * (1.0 - smoothstep(0.91, 0.96, r));
+
+    vec3 convectGlow = vec3(1.0, 0.76, 0.30) * convect * outerCoreMask * 0.36
+                     + vec3(0.98, 0.36, 0.12) * convect * mantleMask * 0.32;
+
+    // Lit shading from sun + internal core radiance
+    vec3 N = normalize(vWorldNormal);
+    float ndl = abs(dot(N, normalize(uSunDir)));
+    float coreRadiance = 0.68 / (0.38 + r * r * 2.1);
+    float light = 0.48 + 0.42 * ndl + coreRadiance * 0.45;
+
+    // Corner AO along the 3 cutaway intersection seams
+    float cutX = 0.02 * uGlobeRadius;
+    float cutY = -0.15 * uGlobeRadius;
+    float cutZ = 0.02 * uGlobeRadius;
+    float dx = abs(vLocalPos.x - cutX) / uGlobeRadius;
+    float dy = abs(vLocalPos.y - cutY) / uGlobeRadius;
+    float dz = abs(vLocalPos.z - cutZ) / uGlobeRadius;
+    // Smallest non-zero axis distance gives proximity to the orthogonal seam
+    float seam = min(max(dx, 0.0001), min(max(dy, 0.0001), max(dz, 0.0001)));
+    float ao = mix(0.52, 1.0, smoothstep(0.0, 0.14, seam));
+    ao = mix(1.0, ao, smoothstep(0.22, 0.42, r));
+
+    vec3 col = (baseStrata * light + convectGlow) * ao;
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
@@ -745,11 +903,14 @@ const ATMOSPHERE_VERTEX = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vWorldNormal;
   varying vec3 vViewPos;
+  varying vec3 vWorldPos;
 
   void main() {
     vNormal = normalize(normalMatrix * normal);
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPos.xyz;
+    vec4 mvPos = viewMatrix * worldPos;
     vViewPos = mvPos.xyz;
     gl_Position = projectionMatrix * mvPos;
   }
@@ -762,23 +923,142 @@ const ATMOSPHERE_FRAGMENT = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vWorldNormal;
   varying vec3 vViewPos;
+  varying vec3 vWorldPos;
 
   void main() {
     vec3 viewDir = normalize(-vViewPos);
-    // BackSide shell at 1.075R: backFacing = 0 at outer silhouette, ~0.367 right at Earth horizon
+    // Rayleigh inner shell: crisp cerulean limb glow
     float backFacing = clamp(dot(-normalize(vNormal), viewDir), 0.0, 1.0);
-    float limb = smoothstep(0.0, 0.37, backFacing);
-    float fresnel = pow(limb, 2.25);
+    float limb = smoothstep(0.0, 0.34, backFacing);
+    float fresnel = pow(limb, 2.35);
 
     float sunAlign = dot(normalize(vWorldNormal), normalize(uSunDir));
-    vec3 cyanGlow = vec3(0.32, 0.72, 1.0);
+    vec3 rayleighBlue = vec3(0.26, 0.68, 1.0);
     vec3 warmAmber = vec3(0.949, 0.761, 0.545); // #f2c28b
-    vec3 color = mix(cyanGlow, warmAmber, smoothstep(0.1, 0.92, sunAlign) * 0.42);
-    color = mix(color, warmAmber * 1.12, uPulseBoost * 0.45);
+    vec3 color = mix(rayleighBlue, warmAmber, smoothstep(0.15, 0.94, sunAlign) * 0.28);
+    color = mix(color, warmAmber * 1.12, uPulseBoost * 0.42);
 
-    float sunEnvelope = 0.48 + 0.62 * smoothstep(-0.45, 0.68, sunAlign);
-    float alpha = fresnel * sunEnvelope * (0.9 + uPulseBoost * 0.34);
-    gl_FragColor = vec4(color * (1.06 + fresnel * 0.42 + uPulseBoost * 0.35), alpha);
+    float sunEnvelope = 0.42 + 0.64 * smoothstep(-0.45, 0.68, sunAlign);
+    float alpha = fresnel * sunEnvelope * (0.86 + uPulseBoost * 0.32);
+    gl_FragColor = vec4(color * (1.04 + fresnel * 0.38 + uPulseBoost * 0.32), alpha);
+  }
+`
+
+const MIE_ATMOSPHERE_FRAGMENT = /* glsl */ `
+  uniform vec3 uSunDir;
+  uniform float uPulseBoost;
+
+  varying vec3 vNormal;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewPos;
+  varying vec3 vWorldPos;
+
+  void main() {
+    vec3 viewDir = normalize(-vViewPos);
+    vec3 worldViewDir = normalize(vWorldPos - cameraPosition);
+    float backFacing = clamp(dot(-normalize(vNormal), viewDir), 0.0, 1.0);
+    float limb = smoothstep(0.0, 0.42, backFacing);
+    float fresnel = pow(limb, 2.8);
+
+    vec3 L = normalize(uSunDir);
+    float sunAlign = dot(normalize(vWorldNormal), L);
+    float forwardScatter = pow(max(dot(worldViewDir, L), 0.0), 3.0);
+    float terminatorBand = exp(-pow((sunAlign - 0.08) / 0.38, 2.0));
+
+    vec3 mieAmber = vec3(0.98, 0.74, 0.44);
+    vec3 softCyan = vec3(0.42, 0.76, 1.0);
+    vec3 color = mix(softCyan, mieAmber, clamp(0.45 + forwardScatter * 0.55 + terminatorBand * 0.4, 0.0, 1.0));
+    color = mix(color, mieAmber * 1.15, uPulseBoost * 0.5);
+
+    float envelope = (0.22 + 0.58 * smoothstep(-0.25, 0.72, sunAlign)) * (0.65 + 0.55 * forwardScatter + 0.35 * terminatorBand);
+    float alpha = fresnel * envelope * (0.48 + uPulseBoost * 0.36);
+    gl_FragColor = vec4(color * (1.0 + uPulseBoost * 0.35), alpha);
+  }
+`
+
+const STAR_VERTEX = /* glsl */ `
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aTwinkleSpeed;
+
+  uniform float uTime;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float twinkle = 0.74 + 0.26 * sin(uTime * aTwinkleSpeed + aPhase);
+    vColor = aColor;
+    vAlpha = twinkle;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = clamp(aSize * (250.0 / max(1.0, -mvPos.z)) * (0.88 + 0.12 * twinkle), 1.2, 8.5);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`
+
+const STAR_FRAGMENT = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5));
+    if (d > 0.5) discard;
+    float core = exp(-d * d * 28.0);
+    float halo = smoothstep(0.5, 0.06, d) * 0.38;
+    gl_FragColor = vec4(vColor, (core + halo) * vAlpha * 0.88);
+  }
+`
+
+const MILKY_WAY_VERTEX = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const MILKY_WAY_FRAGMENT = /* glsl */ `
+  varying vec3 vDir;
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+
+  float noise3(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash31(i + vec3(0, 0, 0)), hash31(i + vec3(1, 0, 0)), f.x),
+          mix(hash31(i + vec3(0, 1, 0)), hash31(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(hash31(i + vec3(0, 0, 1)), hash31(i + vec3(1, 0, 1)), f.x),
+          mix(hash31(i + vec3(0, 1, 1)), hash31(i + vec3(1, 1, 1)), f.x), f.y),
+      f.z
+    );
+  }
+
+  void main() {
+    vec3 d = normalize(vDir);
+    // Tilted galactic plane normal
+    vec3 galNormal = normalize(vec3(0.46, 0.78, -0.42));
+    float planeDist = abs(dot(d, galNormal));
+    float band = exp(-pow(planeDist / 0.18, 2.0));
+
+    float n1 = noise3(d * 5.2);
+    float n2 = noise3(d * 11.4 + 2.7);
+    float dustRift = smoothstep(0.32, 0.68, n2) * exp(-pow(planeDist / 0.045, 2.0));
+    float clouds = clamp(0.45 + 0.55 * n1 - dustRift * 0.62, 0.0, 1.0);
+
+    vec3 coreWarm = vec3(0.72, 0.62, 0.52);
+    vec3 armCool = vec3(0.32, 0.46, 0.74);
+    float coreProx = smoothstep(-0.2, 0.85, dot(d, normalize(vec3(-0.7, 0.35, -0.6))));
+    vec3 col = mix(armCool, coreWarm, coreProx * 0.55);
+
+    float alpha = band * clouds * 0.11;
+    gl_FragColor = vec4(col, alpha);
   }
 `
 
@@ -811,11 +1091,14 @@ const PULSE_RING_FRAGMENT = /* glsl */ `
 const ARC_VERTEX = /* glsl */ `
   attribute float aProgress;
   attribute float aOffset;
+  attribute float aCross;
   varying float vProgress;
   varying float vOffset;
+  varying float vCross;
   void main() {
     vProgress = aProgress;
     vOffset = aOffset;
+    vCross = aCross;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
@@ -827,18 +1110,21 @@ const ARC_FRAGMENT = /* glsl */ `
   uniform vec3 uColorB;
   varying float vProgress;
   varying float vOffset;
+  varying float vCross;
 
   void main() {
+    float edgeFade = exp(-vCross * vCross * 4.2);
+    float endTaper = smoothstep(0.0, 0.08, vProgress) * smoothstep(1.0, 0.92, vProgress);
     float head = fract(uTime * 0.072 + vOffset);
     float delta = abs(vProgress - head);
     delta = min(delta, 1.0 - delta);
-    float pulse = smoothstep(0.038 + uBoost * 0.022, 0.0, delta);
-    float bead = smoothstep(0.92 - uBoost * 0.05, 1.0, fract(vProgress * 9.0 - uTime * 0.28 + vOffset * 2.0));
-    float base = 0.028 + bead * 0.09 + uBoost * 0.06;
-    float alpha = clamp(base + pulse * (0.56 + uBoost * 0.08), 0.0, 1.0);
+    float pulse = smoothstep(0.042 + uBoost * 0.024, 0.0, delta);
+    float bead = smoothstep(0.90 - uBoost * 0.05, 1.0, fract(vProgress * 9.0 - uTime * 0.28 + vOffset * 2.0));
+    float base = 0.05 + bead * 0.11 + uBoost * 0.08;
+    float alpha = clamp((base + pulse * (0.68 + uBoost * 0.12)) * edgeFade * endTaper, 0.0, 1.0);
     vec3 color = mix(uColorA, uColorB, smoothstep(0.1, 0.9, vProgress));
-    color = mix(color, vec3(1.0, 0.88, 0.62), uBoost * 0.32);
-    gl_FragColor = vec4(color * (1.0 + pulse * 0.72 + uBoost * 0.36), alpha);
+    color = mix(color, vec3(1.0, 0.88, 0.62), uBoost * 0.35 + pulse * 0.25);
+    gl_FragColor = vec4(color * (1.05 + pulse * 0.8 + uBoost * 0.36), alpha);
   }
 `
 
@@ -1127,52 +1413,125 @@ function targetQuaternionFor(lat: number, lon: number) {
   return qx.multiply(qy)
 }
 
-function buildBeaconPin(_city: string, accentHex: number, featured = false): { root: THREE.Group; orbitalRing: THREE.Mesh } {
+const PILLAR_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewPos;
+  void main() {
+    vUv = uv;
+    vNormal = normalize(normalMatrix * normal);
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vViewPos = mvPos.xyz;
+    gl_Position = projectionMatrix * mvPos;
+  }
+`
+
+const PILLAR_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewPos;
+  void main() {
+    vec3 viewDir = normalize(-vViewPos);
+    float edgeFade = pow(abs(dot(normalize(vNormal), viewDir)), 1.35);
+    float heightFade = pow(1.0 - vUv.y, 1.65) * smoothstep(0.0, 0.08, vUv.y);
+    float alpha = edgeFade * heightFade * uOpacity;
+    gl_FragColor = vec4(uColor * (1.2 + (1.0 - vUv.y) * 0.8), alpha);
+  }
+`
+
+function buildBeaconPin(
+  _city: string,
+  accentHex: number,
+  featured = false,
+): { root: THREE.Group; orbitalRing: THREE.Mesh; orbitalRingOuter?: THREE.Mesh } {
   const root = new THREE.Group()
   // Align +Y radial pin outward along surface normal (+Z)
   root.rotation.x = Math.PI / 2
 
-  const spireHeight = featured ? 0.19 : 0.115
-  const spireMat = new THREE.MeshStandardMaterial({
-    color: featured ? 0xfff0d4 : 0xdce9ff,
-    emissive: accentHex,
-    emissiveIntensity: featured ? 0.45 : 0.2,
-    roughness: 0.3,
-    metalness: 0.45,
-  })
-  const spire = new THREE.Mesh(
-    new THREE.CylinderGeometry(featured ? 0.008 : 0.005, featured ? 0.017 : 0.011, spireHeight, 10),
-    spireMat,
-  )
-  spire.position.y = spireHeight * 0.5
-  root.add(spire)
+  const amberGold = new THREE.Color(0xf6c478)
+  const accentCol = new THREE.Color(accentHex)
+  const pillarColor = featured ? amberGold.clone().lerp(accentCol, 0.25) : accentCol.clone().lerp(amberGold, 0.45)
 
-  const starMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8eb,
-    emissive: accentHex,
-    emissiveIntensity: featured ? 0.92 : 0.55,
-    roughness: 0.2,
-    metalness: 0.25,
+  const pillarHeight = featured ? 0.22 : 0.13
+  const pillarMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: pillarColor },
+      uOpacity: { value: featured ? 0.72 : 0.44 },
+    },
+    vertexShader: PILLAR_VERTEX,
+    fragmentShader: PILLAR_FRAGMENT,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   })
-  const starTip = new THREE.Mesh(new THREE.OctahedronGeometry(featured ? 0.036 : 0.022, 0), starMat)
-  starTip.position.y = spireHeight + 0.018
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(featured ? 0.0022 : 0.0014, featured ? 0.011 : 0.0068, pillarHeight, 12, 1, true),
+    pillarMat,
+  )
+  pillar.position.y = pillarHeight * 0.5
+  root.add(pillar)
+
+  // Fine inner optical filament
+  const filamentMat = new THREE.MeshBasicMaterial({
+    color: 0xfff2d6,
+    transparent: true,
+    opacity: featured ? 0.65 : 0.36,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+  const filament = new THREE.Mesh(
+    new THREE.CylinderGeometry(featured ? 0.001 : 0.0007, featured ? 0.0026 : 0.0016, pillarHeight * 0.86, 8),
+    filamentMat,
+  )
+  filament.position.y = pillarHeight * 0.43
+  root.add(filament)
+
+  const jewelMat = new THREE.MeshStandardMaterial({
+    color: 0xfff6e0,
+    emissive: pillarColor,
+    emissiveIntensity: featured ? 1.1 : 0.68,
+    roughness: 0.18,
+    metalness: 0.35,
+  })
+  const starTip = new THREE.Mesh(new THREE.OctahedronGeometry(featured ? 0.017 : 0.01, 0), jewelMat)
+  starTip.position.y = pillarHeight * 0.88
   root.add(starTip)
 
   const orbitalRing = new THREE.Mesh(
-    new THREE.TorusGeometry(featured ? 0.052 : 0.032, featured ? 0.0038 : 0.0024, 8, 28),
+    new THREE.TorusGeometry(featured ? 0.044 : 0.028, featured ? 0.0018 : 0.0013, 8, 32),
     new THREE.MeshBasicMaterial({
-      color: accentHex,
+      color: pillarColor,
       transparent: true,
-      opacity: featured ? 0.78 : 0.44,
+      opacity: featured ? 0.82 : 0.48,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   )
-  orbitalRing.position.y = spireHeight + 0.018
+  orbitalRing.position.y = pillarHeight * 0.88
   orbitalRing.rotation.set(Math.PI / 3, 0, Math.PI / 6)
   root.add(orbitalRing)
 
-  return { root, orbitalRing }
+  let orbitalRingOuter: THREE.Mesh | undefined
+  if (featured) {
+    orbitalRingOuter = new THREE.Mesh(
+      new THREE.TorusGeometry(0.064, 0.0013, 8, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe4b5,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    )
+    orbitalRingOuter.position.y = pillarHeight * 0.88
+    orbitalRingOuter.rotation.set(-Math.PI / 3.4, Math.PI / 5, -Math.PI / 8)
+    root.add(orbitalRingOuter)
+  }
+
+  return { root, orbitalRing, orbitalRingOuter }
 }
 
 const WORLD_LABEL_OFFSETS: Record<string, [number, number, number]> = Object.fromEntries(
@@ -1325,11 +1684,11 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       }
       setWebglFailed(false)
 
-      const scene = new THREE.Scene()
-      const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60)
       const dprCap = getSettings().quality === 'lite' ? 1 : 2
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap))
       renderer.outputColorSpace = THREE.SRGBColorSpace
+      renderer.toneMapping = THREE.ACESFilmicToneMapping
+      renderer.toneMappingExposure = 1.08
       renderer.setClearColor(0x000000, 0)
       renderer.domElement.style.position = 'absolute'
       renderer.domElement.style.inset = '0'
@@ -1339,6 +1698,13 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       renderer.domElement.setAttribute('aria-label', '可拖拽旋转的行星电台全息地球')
       renderer.domElement.setAttribute('role', 'img')
       host.appendChild(renderer.domElement)
+
+      let disposed = false
+      const loadedTextures: THREE.Texture[] = []
+      const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4)
+
+      const scene = new THREE.Scene()
+      const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 80)
 
       const root = new THREE.Group()
       scene.add(root)
@@ -1358,6 +1724,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
 
       const glowTexture = makeGlowTexture()
       const earthTexture = makeEarthTexture()
+      const flatNormalTexture = makeFlatNormalTexture()
+      const fallbackMaskTexture = makeFallbackMaskTexture()
       const nightLightsTexture = makeNightLightsTexture()
       const cloudTexture = makeCloudTexture()
       const strataTexture = makeStrataTexture()
@@ -1366,7 +1734,13 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       const surfaceMaterial = new THREE.ShaderMaterial({
         uniforms: {
           uDayMap: { value: earthTexture },
+          uNormalMap: { value: flatNormalTexture },
+          uMaskMap: { value: fallbackMaskTexture },
           uNightMap: { value: nightLightsTexture },
+          uCloudMap: { value: cloudTexture },
+          uHasMask: { value: 0 },
+          uHasNormal: { value: 0 },
+          uCloudRotOffset: { value: 0 },
           uSunDir: { value: SUN_DIRECTION.clone() },
           uTime: { value: 0 },
           uPulseProgress: { value: 0 },
@@ -1395,6 +1769,52 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS * 1.016, 64, 48), cloudMaterial)
       cloudMesh.rotation.y = -Math.PI / 2
       globe.add(cloudMesh)
+
+      const texLoader = new THREE.TextureLoader()
+      const loadEarthTex = (
+        url: string,
+        colorSpace: THREE.ColorSpace,
+        onReady: (tex: THREE.Texture) => void,
+      ) => {
+        texLoader.load(
+          url,
+          (tex) => {
+            if (disposed) {
+              tex.dispose()
+              return
+            }
+            tex.colorSpace = colorSpace
+            tex.anisotropy = maxAniso
+            tex.wrapS = THREE.RepeatWrapping
+            tex.wrapT = THREE.ClampToEdgeWrapping
+            loadedTextures.push(tex)
+            onReady(tex)
+          },
+          undefined,
+          () => {
+            // Keep procedural CanvasTexture fallback if asset is unavailable
+          },
+        )
+      }
+
+      loadEarthTex('/textures/earth/day_2k.webp', THREE.SRGBColorSpace, (tex) => {
+        surfaceMaterial.uniforms.uDayMap.value = tex
+      })
+      loadEarthTex('/textures/earth/normal_2k.webp', THREE.NoColorSpace, (tex) => {
+        surfaceMaterial.uniforms.uNormalMap.value = tex
+        surfaceMaterial.uniforms.uHasNormal.value = 1
+      })
+      loadEarthTex('/textures/earth/mask_1k.webp', THREE.NoColorSpace, (tex) => {
+        surfaceMaterial.uniforms.uMaskMap.value = tex
+        surfaceMaterial.uniforms.uHasMask.value = 1
+      })
+      loadEarthTex('/textures/earth/night_2k.webp', THREE.SRGBColorSpace, (tex) => {
+        surfaceMaterial.uniforms.uNightMap.value = tex
+      })
+      loadEarthTex('/textures/earth/clouds_2k.webp', THREE.SRGBColorSpace, (tex) => {
+        cloudMaterial.uniforms.uCloudMap.value = tex
+        surfaceMaterial.uniforms.uCloudMap.value = tex
+      })
 
       // 3D Earth 1/4 X-Ray Core Cutaway Assembly
       const cutawayGroup = new THREE.Group()
@@ -1473,9 +1893,16 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       innerCoreGlow.scale.setScalar(GLOBE_RADIUS * 1.05)
       cutawayGroup.add(innerCoreGlow)
 
-      // 3 Orthogonal Cutaway Cross-Section Wedges (XY, YZ, XZ) with concentric strata texture
-      const wedgeMaterial = new THREE.MeshBasicMaterial({
-        map: strataTexture,
+      // 3 Orthogonal Cutaway Cross-Section Wedges (XY, YZ, XZ) with lit convective GLSL strata + corner AO
+      const wedgeMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uStrataMap: { value: strataTexture },
+          uTime: { value: 0 },
+          uSunDir: { value: SUN_DIRECTION.clone() },
+          uGlobeRadius: { value: GLOBE_RADIUS },
+        },
+        vertexShader: WEDGE_VERTEX,
+        fragmentShader: WEDGE_FRAGMENT,
         side: THREE.DoubleSide,
       })
       const wedgeXY = new THREE.Mesh(makeCutawayWedgeGeometry('xy', GLOBE_RADIUS), wedgeMaterial)
@@ -1558,7 +1985,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       coreHitMesh.userData.coreClick = true
       sunsetSanctuary.add(coreHitMesh)
 
-      // Fresnel Atmospheric Glow Shell (GLOBE_RADIUS * 1.075, BackSide, additive)
+      // Dual-Layer Rayleigh / Mie Atmospheric Glow Shells (BackSide, additive)
       const atmosphereMaterial = new THREE.ShaderMaterial({
         uniforms: {
           uSunDir: { value: SUN_DIRECTION.clone() },
@@ -1571,8 +1998,23 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         transparent: true,
         depthWrite: false,
       })
-      const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS * 1.075, 72, 48), atmosphereMaterial)
+      const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS * 1.048, 72, 48), atmosphereMaterial)
       root.add(atmosphere)
+
+      const mieAtmosphereMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uSunDir: { value: SUN_DIRECTION.clone() },
+          uPulseBoost: { value: 0 },
+        },
+        vertexShader: ATMOSPHERE_VERTEX,
+        fragmentShader: MIE_ATMOSPHERE_FRAGMENT,
+        side: THREE.BackSide,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+      })
+      const mieAtmosphere = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_RADIUS * 1.094, 72, 48), mieAtmosphereMaterial)
+      root.add(mieAtmosphere)
 
       // Dual Global Core Heartbeat Shockwave Rings
       const pulseRingGeo = new THREE.RingGeometry(0.76, 1.0, 96)
@@ -1626,24 +2068,92 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       outerHalo.position.z = -0.6
       root.add(outerHalo)
 
+      // Faint Milky Way Band
+      const milkyWayMaterial = new THREE.ShaderMaterial({
+        vertexShader: MILKY_WAY_VERTEX,
+        fragmentShader: MILKY_WAY_FRAGMENT,
+        side: THREE.BackSide,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+      const milkyWayBand = new THREE.Mesh(new THREE.SphereGeometry(28, 48, 32), milkyWayMaterial)
+      scene.add(milkyWayBand)
+
+      // 2,200 Spectral-Colored Circular Twinkling Stars
       const starGeometry = new THREE.BufferGeometry()
-      const starCount = 1500
+      const starCount = 2200
       const starPositions = new Float32Array(starCount * 3)
+      const starColors = new Float32Array(starCount * 3)
+      const starSizes = new Float32Array(starCount)
+      const starPhases = new Float32Array(starCount)
+      const starSpeeds = new Float32Array(starCount)
+      const spectralPalette = [
+        new THREE.Color(0x9bb8ff), // O/B blue-white
+        new THREE.Color(0xeef4ff), // A white
+        new THREE.Color(0xfff3d6), // F/G warm white
+        new THREE.Color(0xffd29a), // K amber-gold
+        new THREE.Color(0xffb48a), // M coral
+      ]
+      const galNormal = new THREE.Vector3(0.46, 0.78, -0.42).normalize()
+      const galU = new THREE.Vector3(1, 0, 0).cross(galNormal).normalize()
+      const galV = galNormal.clone().cross(galU).normalize()
+      const starDir = new THREE.Vector3()
       for (let i = 0; i < starCount; i += 1) {
-        const radius = 6 + Math.random() * 16
-        const theta = Math.random() * Math.PI * 2
-        const phi = Math.acos(Math.random() * 2 - 1)
-        starPositions[i * 3] = radius * Math.sin(phi) * Math.cos(theta)
-        starPositions[i * 3 + 1] = radius * Math.cos(phi)
-        starPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta)
+        const radius = 8 + Math.random() * 18
+        if (i < 660) {
+          // Concentrate ~30% along the galactic plane
+          const angle = Math.random() * Math.PI * 2
+          const latSpread = (Math.random() + Math.random() - 1) * 0.22
+          starDir
+            .copy(galU)
+            .multiplyScalar(Math.cos(angle))
+            .addScaledVector(galV, Math.sin(angle))
+            .addScaledVector(galNormal, latSpread)
+            .normalize()
+        } else {
+          const theta = Math.random() * Math.PI * 2
+          const phi = Math.acos(Math.random() * 2 - 1)
+          starDir.set(
+            Math.sin(phi) * Math.cos(theta),
+            Math.cos(phi),
+            Math.sin(phi) * Math.sin(theta),
+          )
+        }
+        starPositions[i * 3] = starDir.x * radius
+        starPositions[i * 3 + 1] = starDir.y * radius
+        starPositions[i * 3 + 2] = starDir.z * radius
+
+        const rSpec = Math.random()
+        const specCol =
+          rSpec < 0.18
+            ? spectralPalette[0]
+            : rSpec < 0.45
+              ? spectralPalette[1]
+              : rSpec < 0.74
+                ? spectralPalette[2]
+                : rSpec < 0.91
+                  ? spectralPalette[3]
+                  : spectralPalette[4]
+        starColors[i * 3] = specCol.r
+        starColors[i * 3 + 1] = specCol.g
+        starColors[i * 3 + 2] = specCol.b
+        starSizes[i] = 0.045 + Math.pow(Math.random(), 3.2) * 0.14
+        starPhases[i] = Math.random() * Math.PI * 2
+        starSpeeds[i] = 0.8 + Math.random() * 2.2
       }
       starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3))
-      const starMaterial = new THREE.PointsMaterial({
-        color: 0xdce6ff,
-        size: 0.035,
-        sizeAttenuation: true,
+      starGeometry.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3))
+      starGeometry.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1))
+      starGeometry.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1))
+      starGeometry.setAttribute('aTwinkleSpeed', new THREE.BufferAttribute(starSpeeds, 1))
+      const starMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+        },
+        vertexShader: STAR_VERTEX,
+        fragmentShader: STAR_FRAGMENT,
         transparent: true,
-        opacity: 0.64,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
@@ -1655,7 +2165,6 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       const sharedTextures = new Set<THREE.Texture>([glowTexture])
       const markers: MarkerApi[] = []
       const hitMeshes: THREE.Mesh[] = []
-      let arcLine: THREE.LineSegments | null = null
       let arcMaterial: THREE.ShaderMaterial | null = null
 
       const updateBeacons = (nextBeacons: GlobeBeacon[]) => {
@@ -1666,7 +2175,6 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         }
         markers.length = 0
         hitMeshes.length = 0
-        arcLine = null
         arcMaterial = null
         activeBeacons = nextBeacons
 
@@ -1701,17 +2209,17 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           group.add(halo)
 
           const core = new THREE.Mesh(
-            new THREE.SphereGeometry(featured ? 0.017 : 0.011, 10, 10),
+            new THREE.SphereGeometry(featured ? 0.014 : 0.009, 10, 10),
             new THREE.MeshBasicMaterial({ color: 0xfff6e8, transparent: true, opacity: featured ? 0.98 : 0.85 }),
           )
           core.position.z = 0.002
           group.add(core)
 
-          const { root: beaconPin, orbitalRing } = buildBeaconPin(beacon.label, hotColor, featured)
+          const { root: beaconPin, orbitalRing, orbitalRingOuter } = buildBeaconPin(beacon.label, hotColor, featured)
           group.add(beaconPin)
 
           const ring = new THREE.Mesh(
-            new THREE.RingGeometry(featured ? 0.048 : 0.032, featured ? 0.06 : 0.04, 40),
+            new THREE.RingGeometry(featured ? 0.048 : 0.032, featured ? 0.058 : 0.039, 40),
             new THREE.MeshBasicMaterial({
               color: hotColor,
               transparent: true,
@@ -1747,8 +2255,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           })
           const label = new THREE.Sprite(labelMaterial)
           label.scale.set(featured ? 0.42 : 0.34, featured ? 0.105 : 0.085, 1)
-          const [lx, ly, lz] = labelOffsetFor(beacon.label)
-          label.position.set(lx, ly, lz)
+          const baseLabelOffset = labelOffsetFor(beacon.label)
+          label.position.set(baseLabelOffset[0], baseLabelOffset[1], baseLabelOffset[2])
           group.add(label)
 
           markers.push({
@@ -1756,12 +2264,14 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             group,
             pin: beaconPin,
             orbitalRing,
+            orbitalRingOuter,
             localDir,
             hit,
             halo,
             ring,
             label,
             labelMaterial,
+            baseLabelOffset,
             phase: (index / Math.max(1, activeBeacons.length)) * Math.PI * 2,
             hoverScale: 1,
           })
@@ -1771,7 +2281,14 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           const positions: number[] = []
           const progresses: number[] = []
           const offsets: number[] = []
+          const crosses: number[] = []
+          const indices: number[] = []
           const maxArcs = Math.min(10, activeBeacons.length * 2)
+          const tangent = new THREE.Vector3()
+          const radial = new THREE.Vector3()
+          const binormal = new THREE.Vector3()
+          let vertexOffset = 0
+
           for (let i = 0; i < maxArcs; i += 1) {
             const a = activeBeacons[i % activeBeacons.length]
             const b = activeBeacons[(i * 3 + 4 + (i % 4)) % activeBeacons.length]
@@ -1779,18 +2296,48 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             const start = latLonToVector(a.lat, a.lon, GLOBE_RADIUS * 1.012)
             const end = latLonToVector(b.lat, b.lon, GLOBE_RADIUS * 1.012)
             const distance = start.distanceTo(end)
-            const mid = start.clone().add(end).multiplyScalar(0.5).normalize().multiplyScalar(GLOBE_RADIUS * (1.14 + distance * 0.14))
+            const mid = start
+              .clone()
+              .add(end)
+              .multiplyScalar(0.5)
+              .normalize()
+              .multiplyScalar(GLOBE_RADIUS * (1.14 + distance * 0.14))
             const curve = new THREE.QuadraticBezierCurve3(start, mid, end)
-            const points = curve.getPoints(56)
+            const segCount = 48
+            const points = curve.getPoints(segCount)
             const offset = (i * 0.137) % 1
-            for (let j = 0; j < points.length - 1; j += 1) {
-              const p1 = points[j]
-              const p2 = points[j + 1]
-              positions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z)
-              const t1 = j / (points.length - 1)
-              const t2 = (j + 1) / (points.length - 1)
-              progresses.push(t1, t2)
-              offsets.push(offset, offset)
+
+            // Build two crossed tapered ribbons (tangential + radial) for 360-degree visibility
+            for (let plane = 0; plane < 2; plane += 1) {
+              const startVertex = vertexOffset
+              for (let j = 0; j < points.length; j += 1) {
+                const p = points[j]
+                const t = j / segCount
+                const prev = points[Math.max(0, j - 1)]
+                const next = points[Math.min(segCount, j + 1)]
+                tangent.subVectors(next, prev).normalize()
+                radial.copy(p).normalize()
+                binormal.crossVectors(tangent, radial).normalize()
+                const halfWidth = 0.0022 + Math.sin(t * Math.PI) * 0.0072
+                const dir = plane === 0 ? binormal : radial
+
+                positions.push(
+                  p.x - dir.x * halfWidth,
+                  p.y - dir.y * halfWidth,
+                  p.z - dir.z * halfWidth,
+                  p.x + dir.x * halfWidth,
+                  p.y + dir.y * halfWidth,
+                  p.z + dir.z * halfWidth,
+                )
+                progresses.push(t, t)
+                offsets.push(offset, offset)
+                crosses.push(-1, 1)
+                vertexOffset += 2
+              }
+              for (let j = 0; j < segCount; j += 1) {
+                const row = startVertex + j * 2
+                indices.push(row, row + 1, row + 2, row + 1, row + 3, row + 2)
+              }
             }
           }
           if (positions.length) {
@@ -1798,21 +2345,23 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
             geometry.setAttribute('aProgress', new THREE.Float32BufferAttribute(progresses, 1))
             geometry.setAttribute('aOffset', new THREE.Float32BufferAttribute(offsets, 1))
+            geometry.setAttribute('aCross', new THREE.Float32BufferAttribute(crosses, 1))
+            geometry.setIndex(indices)
             arcMaterial = new THREE.ShaderMaterial({
               uniforms: {
                 uTime: { value: 0 },
                 uBoost: { value: 0 },
-                uColorA: { value: new THREE.Color(0xf2c28b) },
-                uColorB: { value: new THREE.Color(0x8ab8ff) },
+                uColorA: { value: new THREE.Color(0xf6c478) },
+                uColorB: { value: new THREE.Color(0x96c6ff) },
               },
               vertexShader: ARC_VERTEX,
               fragmentShader: ARC_FRAGMENT,
               transparent: true,
               blending: THREE.AdditiveBlending,
               depthWrite: false,
+              side: THREE.DoubleSide,
             })
-            arcLine = new THREE.LineSegments(geometry, arcMaterial)
-            markerGroup.add(arcLine)
+            markerGroup.add(new THREE.Mesh(geometry, arcMaterial))
           }
         }
       }
@@ -1833,7 +2382,6 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       let autoPauseUntil = 0
       let autoRotatePaused = false
       let focusTarget: THREE.Quaternion | null = null
-      let disposed = false
       let pulseStart = -999
       let pulseQueued = false
       let arcPhase = 0
@@ -1847,6 +2395,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         surfaceMaterial.uniforms.uSunDir.value.copy(dir)
         cloudMaterial.uniforms.uSunDir.value.copy(dir)
         atmosphereMaterial.uniforms.uSunDir.value.copy(dir)
+        mieAtmosphereMaterial.uniforms.uSunDir.value.copy(dir)
+        wedgeMaterial.uniforms.uSunDir.value.copy(dir)
       }
       syncSun(realTimeSunRef.current)
 
@@ -2069,6 +2619,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
       const timer = new THREE.Timer()
       const tempQuat = new THREE.Quaternion()
       const tempPos = new THREE.Vector3()
+      const tempLabelProj = new THREE.Vector3()
 
       const renderLoop = () => {
         if (disposed) return
@@ -2078,6 +2629,8 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         cloudMesh.rotation.y += dt * 0.012
         cloudMaterial.uniforms.uRotY.value = cloudMesh.rotation.y
         surfaceMaterial.uniforms.uTime.value = elapsed
+        surfaceMaterial.uniforms.uCloudRotOffset.value = (cloudMesh.rotation.y - surface.rotation.y) / (Math.PI * 2)
+        starMaterial.uniforms.uTime.value = elapsed
 
         const targetCut = cutawayRef.current ? 1 : 0
         cutawayVal += (targetCut - cutawayVal) * Math.min(1, dt * 4.5)
@@ -2094,6 +2647,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           mantleMaterial.uniforms.uTime.value = elapsed
           outerCoreMaterial.uniforms.uTime.value = elapsed
           innerCoreMaterial.uniforms.uTime.value = elapsed
+          wedgeMaterial.uniforms.uTime.value = elapsed
           neutrinoRingA.rotation.z += dt * 0.72
           neutrinoRingA.rotation.x += dt * 0.28
           neutrinoRingB.rotation.y -= dt * 0.95
@@ -2115,6 +2669,7 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         surfaceMaterial.uniforms.uPulseProgress.value = pulseT
         surfaceMaterial.uniforms.uPulseStrength.value = pulseBoost
         atmosphereMaterial.uniforms.uPulseBoost.value = pulseBoost
+        mieAtmosphereMaterial.uniforms.uPulseBoost.value = pulseBoost
 
         if (pulseActive) {
           const easeOut = 1 - Math.pow(1 - pulseT, 3)
@@ -2161,11 +2716,14 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         zoom += (targetZoom - zoom) * Math.min(1, dt * 5.4)
         camera.position.z += (baseZ * zoom - camera.position.z) * Math.min(1, dt * 6)
         starField.rotation.y += dt * 0.004
+        milkyWayBand.rotation.y += dt * 0.004
         outerHalo.material.opacity = 0.28 + Math.sin(elapsed * 0.7) * 0.07 + pulseBoost * 0.22
 
         const cutX = 1.05 + (0.02 - 1.05) * cutawayVal
         const cutY = 1.05 + (-0.15 - 1.05) * cutawayVal
         const cutZ = 1.05 + (0.02 - 1.05) * cutawayVal
+        const viewW = Math.max(1, host.clientWidth)
+        const viewH = Math.max(1, host.clientHeight)
 
         markers.forEach((marker) => {
           const insideCutOctant =
@@ -2185,6 +2743,9 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
           marker.hoverScale += (targetHoverScale - marker.hoverScale) * Math.min(1, dt * 11)
           marker.pin.scale.setScalar(marker.hoverScale)
           marker.orbitalRing.rotation.z += dt * (featured ? 0.95 : 0.45)
+          if (marker.orbitalRingOuter) {
+            marker.orbitalRingOuter.rotation.z -= dt * 0.68
+          }
 
           const breathe = 0.5 + 0.5 * Math.sin(elapsed * 1.35 + marker.phase)
           const haloMaterial = marker.halo.material
@@ -2201,16 +2762,48 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
             (active ? 0.78 : featured ? 0.46 + breathe * 0.3 : 0.24 + breathe * 0.2) + pulseBoost * 0.42,
           )
           marker.ring.scale.setScalar((featured ? 0.96 : 0.78) + breathe * 0.26 + (active ? 0.18 : 0) + pulseBoost * 0.48)
+
           const world = marker.group.getWorldPosition(tempPos).normalize()
           const frontFeatured = featured && world.z > 0.35
-          marker.labelMaterial.opacity = active ? 1 : frontFeatured ? 0.74 : 0.84
           const labelScaleBoost = 1 + (marker.hoverScale - 1) * 0.55
           marker.label.scale.set(
             (featured ? 0.42 : 0.34) * labelScaleBoost,
             (featured ? 0.105 : 0.085) * labelScaleBoost,
             1,
           )
-          marker.label.visible = ((active || hovered) && world.z > -0.34) || frontFeatured
+          marker.label.position.set(
+            marker.baseLabelOffset[0],
+            marker.baseLabelOffset[1],
+            marker.baseLabelOffset[2],
+          )
+
+          marker.label.getWorldPosition(tempLabelProj).project(camera)
+          const sx = (tempLabelProj.x * 0.5 + 0.5) * viewW
+          const sy = (-tempLabelProj.y * 0.5 + 0.5) * viewH
+
+          // Clamp active labels away from top-left title area (x < 320 && y < 140), fade non-active labels
+          let titleFade = 1
+          if (sx < 320 && sy < 140) {
+            if (active) {
+              marker.label.position.y -= 0.18
+              marker.label.position.x += 0.14
+            } else {
+              titleFade = Math.max(
+                THREE.MathUtils.smoothstep(sx, 250, 320),
+                THREE.MathUtils.smoothstep(sy, 100, 140),
+              )
+            }
+          }
+
+          const limbFade = active
+            ? THREE.MathUtils.smoothstep(world.z, -0.28, 0.12)
+            : THREE.MathUtils.smoothstep(world.z, 0.22, 0.56)
+          const edgeFade = clamp(Math.min(sx, viewW - sx, sy, viewH - sy) / 42, 0, 1)
+          const baseOpacity = active ? 1 : frontFeatured ? 0.78 : 0.84
+          const finalOpacity = baseOpacity * limbFade * edgeFade * titleFade
+
+          marker.labelMaterial.opacity = finalOpacity
+          marker.label.visible = (((active || hovered) && world.z > -0.34) || frontFeatured) && finalOpacity > 0.03
           marker.ring.visible = world.z > -0.16
         })
 
@@ -2248,11 +2841,14 @@ export const EarthRadioGlobe = forwardRef<EarthRadioGlobeHandle, EarthRadioGlobe
         apiRef.current = null
         disposeObject(scene)
         earthTexture.dispose()
+        flatNormalTexture.dispose()
+        fallbackMaskTexture.dispose()
         nightLightsTexture.dispose()
         cloudTexture.dispose()
         strataTexture.dispose()
         coreLabelTexture.dispose()
         glowTexture.dispose()
+        loadedTextures.forEach((tex) => tex.dispose())
         renderer.dispose()
         renderer.forceContextLoss()
         if (renderer.domElement.parentElement === host) host.removeChild(renderer.domElement)

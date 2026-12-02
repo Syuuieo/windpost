@@ -13,10 +13,12 @@ export interface CinemaGodRayUniforms {
 }
 
 /**
- * 35mm IMAX 屏幕空间体积丁达尔光束 + 电影冷暖分离 + 柔和暗角与微颗粒后期通道
+ * 35mm IMAX 屏幕空间体积丁达尔光束（线性 HDR 空间 + IGN 像素抖动）
+ * 与 OutputPass 之后的 sRGB 胶片冷暖分离、柔和暗角及 IGN 微颗粒通道
  */
 export function createCinemaGodRayPass(): {
   pass: ShaderPass
+  gradePass: ShaderPass
   uniforms: CinemaGodRayUniforms
 } {
   const uniforms: CinemaGodRayUniforms = {
@@ -30,7 +32,7 @@ export function createCinemaGodRayPass(): {
     uGrain: { value: 0.012 },
   }
 
-  const shader = {
+  const godRayShader = {
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -45,15 +47,12 @@ export function createCinemaGodRayPass(): {
       uniform float uSunVisibility;
       uniform float uGodRayIntensity;
       uniform vec3 uSunColor;
-      uniform float uVignette;
       uniform float uTime;
-      uniform float uGrain;
       varying vec2 vUv;
 
-      float hash12(vec2 p) {
-        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-        p3 += dot(p3, p3.yzx + 33.33);
-        return fract((p3.x + p3.y) * p3.z);
+      float ign(vec2 pixelPos) {
+        vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+        return fract(magic.z * fract(dot(pixelPos, magic.xy)));
       }
 
       void main() {
@@ -62,15 +61,16 @@ export function createCinemaGodRayPass(): {
 
         if (uSunVisibility > 0.01 && uGodRayIntensity > 0.005) {
           vec2 delta = (vUv - uSunScreenPos) * (0.72 / 20.0);
-          vec2 coord = vUv;
+          float jitter = ign(gl_FragCoord.xy + fract(uTime * 13.7) * 64.0);
+          vec2 coord = vUv - delta * jitter;
           float decay = 1.0;
           float rayAccum = 0.0;
           for (int i = 0; i < 20; i++) {
             coord -= delta;
             vec2 clampedCoord = clamp(coord, 0.002, 0.998);
             vec3 samp = texture2D(tDiffuse, clampedCoord).rgb;
-            float lum = dot(samp, vec3(0.299, 0.587, 0.114));
-            float bright = smoothstep(0.68, 1.02, lum);
+            float lum = dot(samp, vec3(0.2126, 0.7152, 0.0722));
+            float bright = smoothstep(0.68, 1.05, lum);
             rayAccum += bright * decay * 0.068;
             decay *= 0.93;
           }
@@ -79,29 +79,60 @@ export function createCinemaGodRayPass(): {
           col += uSunColor * rayAccum * falloff * uGodRayIntensity * uSunVisibility;
         }
 
-        // 克制 35mm 电影冷暖色分离（暗部微青蓝，高光微暖金）
+        gl_FragColor = vec4(max(col, vec3(0.0)), baseTex.a);
+      }
+    `,
+  }
+
+  const gradeShader = {
+    uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform float uVignette;
+      uniform float uTime;
+      uniform float uGrain;
+      varying vec2 vUv;
+
+      float ign(vec2 pixelPos) {
+        vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+        return fract(magic.z * fract(dot(pixelPos, magic.xy)));
+      }
+
+      void main() {
+        vec4 baseTex = texture2D(tDiffuse, vUv);
+        vec3 col = baseTex.rgb;
+
+        // sRGB 空间克制 35mm 电影冷暖色分离（暗部微青蓝，高光微暖金）
         float baseLum = dot(col, vec3(0.299, 0.587, 0.114));
         vec3 shadowTint = vec3(0.08, 0.15, 0.25);
-        vec3 highlightTint = vec3(1.0, 0.91, 0.80);
-        col = mix(col, mix(col, shadowTint, 0.12), (1.0 - smoothstep(0.0, 0.36, baseLum)) * 0.32);
-        col = mix(col, col * highlightTint, smoothstep(0.55, 1.0, baseLum) * 0.14);
+        vec3 highlightTint = vec3(1.0, 0.93, 0.84);
+        col = mix(col, mix(col, shadowTint, 0.12), (1.0 - smoothstep(0.0, 0.36, baseLum)) * 0.28);
+        col = mix(col, col * highlightTint, smoothstep(0.58, 1.0, baseLum) * 0.12);
 
         // 柔和胶片暗角
         float distFromCenter = length(vUv - 0.5) * 1.414;
         float vig = smoothstep(0.98, 0.34, distFromCenter);
         col *= mix(1.0 - uVignette, 1.0, vig);
 
-        // 微弱胶片颗粒
-        float grain = (hash12(vUv * 820.0 + fract(uTime * 17.3)) - 0.5) * uGrain;
+        // sRGB 空间 IGN 胶片微颗粒
+        float grain = (ign(gl_FragCoord.xy + fract(uTime * 17.3) * 64.0) - 0.5) * uGrain;
         col += grain;
 
-        gl_FragColor = vec4(max(col, vec3(0.0)), baseTex.a);
+        gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.0)), baseTex.a);
       }
     `,
   }
 
-  const pass = new ShaderPass(shader)
-  return { pass, uniforms }
+  const pass = new ShaderPass(godRayShader)
+  const gradePass = new ShaderPass(gradeShader)
+  return { pass, gradePass, uniforms }
 }
 
 export interface SolarProfile {
